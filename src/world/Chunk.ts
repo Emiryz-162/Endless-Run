@@ -4,7 +4,7 @@ import { CONFIG } from '../config';
 
 const W  = CONFIG.TUNNEL_HALF_WIDTH;   // 4.5
 const CL = CONFIG.CHUNK_LENGTH;        // 20
-const N  = CONFIG.TILES_PER_CHUNK;     // 10
+const N  = CONFIG.TILES_PER_CHUNK;     // 5
 const TW = (W * 2) / N;               // lateral strip width = 0.9
 
 // Tile slab thickness (thin dimension perpendicular to surface)
@@ -21,7 +21,12 @@ const TILE_COLORS = [
 ];
 
 // Dark backdrop colors for tunnel walls
-const BACKDROP_COLORS = [0x1a2a44, 0x2a1540, 0x0a2418, 0x3a2008];
+const BACKDROP_COLORS = [
+  CONFIG.COLOR.BACKDROP_FLOOR,
+  CONFIG.COLOR.BACKDROP_RIGHT,
+  CONFIG.COLOR.BACKDROP_CEILING,
+  CONFIG.COLOR.BACKDROP_LEFT,
+];
 
 // Backdrop PlaneGeometry rotation+position for each surface (in chunk-local space)
 // Each backdrop is a full-surface panel at the tunnel wall position.

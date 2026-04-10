@@ -12,7 +12,7 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement) {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(CONFIG.COLOR.TUNNEL_BG);
-    this.scene.fog = new THREE.Fog(CONFIG.COLOR.TUNNEL_BG, 60, CONFIG.FAR * 0.8);
+    this.scene.fog = new THREE.Fog(CONFIG.COLOR.FOG, CONFIG.FOG_NEAR, CONFIG.FOG_FAR);
 
     const w = window.innerWidth;
     const h = window.innerHeight;
