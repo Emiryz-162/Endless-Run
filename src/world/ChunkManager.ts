@@ -68,7 +68,6 @@ export class ChunkManager {
     this.elapsedTime += dt;
     this.spawnAhead(playerZ, difficulty);
     this.despawnBehind(playerZ);
-    this.updateRenderVisibility(playerZ);
 
     for (const chunk of this.active) {
       chunk.updateObstacles(this.elapsedTime);
@@ -198,18 +197,6 @@ export class ChunkManager {
       } else {
         i++;
       }
-    }
-  }
-
-  private updateRenderVisibility(playerZ: number): void {
-    const aheadLimit = CONFIG.RENDER_CHUNKS_AHEAD * CONFIG.CHUNK_LENGTH;
-    const behindLimit = CONFIG.RENDER_CHUNKS_BEHIND * CONFIG.CHUNK_LENGTH;
-
-    for (const chunk of this.active) {
-      const aheadDistance = playerZ - chunk.worldZ;
-      const behindDistance = chunk.worldZ - playerZ;
-      const visible = aheadDistance <= aheadLimit && behindDistance <= behindLimit;
-      chunk.setRenderVisible(visible);
     }
   }
 
