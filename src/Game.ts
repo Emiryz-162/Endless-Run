@@ -13,6 +13,8 @@ import { PerfSampler } from './core/PerfSampler';
 import { SurfaceSystem } from './player/SurfaceSystem';
 import { CONFIG } from './config';
 import { AudioManager } from './audio/AudioManager';
+import { GameSettings } from './settings/GameSettings';
+import { SettingsModal } from './ui/SettingsModal';
 
 // Top-level orchestrator. Owns all systems, drives the state machine.
 // Nothing outside this class wires systems together.
@@ -29,6 +31,7 @@ export class Game {
   private readonly player:     PlayerController;
   private readonly playerVisual: PlayerVisual;
   private readonly hud:        HUD;
+  private readonly settings:   GameSettings;
   private readonly audio:      AudioManager;
   private readonly perf: PerfSampler;
   private lastPlayerState: PlayerState;
@@ -46,7 +49,9 @@ export class Game {
     this.input      = new InputManager();
     this.difficulty = new DifficultyManager();
     this.hud        = new HUD();
-    this.audio      = new AudioManager();
+    this.settings   = new GameSettings();
+    new SettingsModal(this.settings);
+    this.audio      = new AudioManager(this.settings);
     this.perf       = new PerfSampler();
 
     const library = new PatternLibrary();
@@ -77,6 +82,7 @@ export class Game {
 
       case GamePhase.DEAD:
         if (input.restart || input.jump) {
+          this.settings.triggerHaptic('light');
           this.audio.playRestart();
           this.phase = GamePhase.RESTART;
         }
@@ -141,6 +147,7 @@ export class Game {
     const inward = SurfaceSystem.inwardNormal(state.surface);
     this.deathFallDirX = -inward.x;
     this.deathFallDirY = -inward.y;
+    this.settings.triggerHaptic(state.deathCause === DeathCause.OBSTACLE ? 'heavy' : 'error');
     this.audio.playDeath(state.deathCause);
   }
 
@@ -168,6 +175,7 @@ export class Game {
     }
 
     this.phase = GamePhase.DEAD;
+    this.settings.triggerHaptic('error');
     this.audio.playGameOver();
     this.hud.showGameOver(Math.floor(this.lastPlayerState.distanceTraveled));
   }
@@ -194,16 +202,19 @@ export class Game {
 
     const startedJump = previous.isGrounded && !current.isGrounded && current.jumpVelocity > 0.2;
     if (startedJump) {
+      this.settings.triggerHaptic('light');
       this.audio.playJump();
     }
 
     const landed = !previous.isGrounded && current.isGrounded;
     if (landed) {
+      this.settings.triggerHaptic('light');
       this.audio.playLand();
     }
 
     const startedSurfaceShift = current.surfaceT + 0.0001 < previous.surfaceT;
     if (startedSurfaceShift) {
+      this.settings.triggerHaptic('medium');
       this.audio.playSurfaceShift();
     }
   }

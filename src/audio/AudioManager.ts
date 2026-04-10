@@ -1,4 +1,5 @@
 import { DeathCause } from '../types';
+import { GameSettings } from '../settings/GameSettings';
 
 type SfxKey =
   | 'jump'
@@ -19,10 +20,10 @@ const BGM_PATH = '/assets/audio/music/bgm_main_loop.ogg';
 const SFX_CONFIG: Readonly<Record<SfxKey, { path: string; volume: number; voices: number }>> = {
   jump:         { path: '/assets/audio/sfx/player/jump.ogg',          volume: 0.62, voices: 2 },
   land:         { path: '/assets/audio/sfx/player/land.ogg',          volume: 0.54, voices: 2 },
-  surfaceShift: { path: '/assets/audio/sfx/player/surface_shift.ogg', volume: 0.64, voices: 2 },
+  surfaceShift: { path: '/assets/audio/sfx/player/surface_shift.ogg', volume: 0.5, voices: 2 },
   hitObstacle:  { path: '/assets/audio/sfx/obstacles/hit_obstacle.ogg', volume: 0.82, voices: 2 },
-  fallVoid:     { path: '/assets/audio/sfx/obstacles/fall_void.ogg',    volume: 0.86, voices: 1 },
-  gameOver:     { path: '/assets/audio/sfx/ui/game_over.ogg',         volume: 0.84, voices: 1 },
+  fallVoid:     { path: '/assets/audio/sfx/obstacles/fall_void.ogg',    volume: 0.62, voices: 1 },
+  gameOver:     { path: '/assets/audio/sfx/ui/game_over.ogg',         volume: 0.6, voices: 1 },
   restart:      { path: '/assets/audio/sfx/ui/restart.ogg',           volume: 0.72, voices: 1 },
 } as const;
 
@@ -30,8 +31,10 @@ export class AudioManager {
   private readonly bgm: HTMLAudioElement;
   private readonly sfxPools: Record<SfxKey, SfxPool>;
   private readonly unlockHandler: () => void;
+  private musicEnabled = true;
+  private fxEnabled = true;
 
-  constructor() {
+  constructor(settings: GameSettings) {
     this.bgm = new Audio(BGM_PATH);
     this.bgm.loop = true;
     this.bgm.preload = 'auto';
@@ -49,8 +52,13 @@ export class AudioManager {
 
     this.unlockHandler = () => {
       void this.tryStartBgm();
-      this.detachUnlockListeners();
     };
+
+    settings.subscribe((state) => {
+      this.musicEnabled = state.musicEnabled;
+      this.fxEnabled = state.fxEnabled;
+      this.applyMusicSetting();
+    });
 
     this.attachUnlockListeners();
     void this.tryStartBgm();
@@ -104,6 +112,8 @@ export class AudioManager {
   }
 
   private playSfx(key: SfxKey): void {
+    if (!this.fxEnabled) return;
+
     const pool = this.sfxPools[key];
     const voices = pool.voices;
     if (voices.length === 0) return;
@@ -130,6 +140,7 @@ export class AudioManager {
   }
 
   private async tryStartBgm(): Promise<void> {
+    if (!this.musicEnabled) return;
     if (!this.bgm.paused) return;
     try {
       await this.bgm.play();
@@ -150,5 +161,14 @@ export class AudioManager {
     window.removeEventListener('pointerdown', this.unlockHandler);
     window.removeEventListener('keydown', this.unlockHandler);
     window.removeEventListener('touchstart', this.unlockHandler);
+  }
+
+  private applyMusicSetting(): void {
+    if (!this.musicEnabled) {
+      this.bgm.pause();
+      return;
+    }
+
+    void this.tryStartBgm();
   }
 }
