@@ -1,36 +1,39 @@
 import * as THREE from 'three';
-import { PlayerState, Surface, DifficultyParams, InputFrame } from '../types';
-import { SurfaceSystem } from './SurfaceSystem';
-import { CollisionSystem } from './CollisionSystem';
-import { ChunkManager } from '../world/ChunkManager';
+import { DifficultyParams, InputFrame, PlayerState, Surface } from '../types';
 import { CONFIG } from '../config';
-
-// On-rails player movement.
-// State is three scalars + surface enum — no physics engine.
-// Hooks for animation system are marked with // ANIM HOOK:
+import { ChunkManager } from '../world/ChunkManager';
+import { CollisionSystem, SurfaceContact } from './CollisionSystem';
+import { SurfaceSystem } from './SurfaceSystem';
 
 export class PlayerController {
-  // Current mutable state — read externally via getState()
-  private surface:        Surface  = Surface.FLOOR;
-  private targetSurface:  Surface  = Surface.FLOOR;
-  private surfaceT:       number   = 1;       // 1 = fully settled
-  private lateralOffset:  number   = 0;
-  private height:         number   = 0;
-  private jumpVelocity:   number   = 0;
-  private isGrounded:     boolean  = true;
-  private isGapFalling:   boolean  = false;
-  private isAlive:        boolean  = true;
-  private distanceTraveled: number = 0;
+  private supportSurface: Surface | null = Surface.FLOOR;
+  private gravitySurface: Surface = Surface.FLOOR;
 
-  // Reusable Vector3 — avoid allocation in hot path
-  private readonly _worldPos = new THREE.Vector3();
+  private transitionFrom: Surface = Surface.FLOOR;
+  private transitionTo: Surface = Surface.FLOOR;
+  private surfaceT = 1;
 
-  // Cached state snapshot — rebuilt each frame
-  private _state: PlayerState = this.buildState();
+  private isGrounded = true;
+  private isAlive = true;
+  private distanceTraveled = 0;
+
+  private readonly position = new THREE.Vector3();
+  private readonly velocity = new THREE.Vector3();
+  private readonly gravityDir = new THREE.Vector3();
+  private readonly landingContact: SurfaceContact = {
+    surface: Surface.FLOOR,
+    lateral: 0,
+    distance: 0,
+  };
 
   private readonly collision = new CollisionSystem();
+  private _state: PlayerState;
 
-  // Called once per frame by Game.tick()
+  constructor() {
+    this._state = this.buildState();
+    this.reset();
+  }
+
   update(
     dt: number,
     input: InputFrame,
@@ -40,210 +43,262 @@ export class PlayerController {
     if (!this.isAlive) return;
 
     this.advanceForward(dt, difficulty);
-    this.handleLateral(dt, input, difficulty);
-    this.handleJump(dt, input, difficulty);
-    this.handleEdgeSurfaceTransition(input);
-    this.applyGravity(dt, difficulty);
-    this._state = this.buildState();  // build state before collision so checks use current position
-    this.resolveCollisions(chunks);
+    this.applyLateralControl(dt, input, difficulty);
+    this.tryJump(input, difficulty);
+    this.integratePhysics(dt);
+
+    this.collision.resolveSolidPenetration(
+      chunks,
+      this.position,
+      this.velocity,
+      this.position.z,
+      CONFIG.PLAYER_COLLIDER_RADIUS,
+    );
+
+    this.updateSupportState(input, chunks);
+    this.checkObstacleHit(chunks);
+
+    if (this.collision.isKillVolume(this.position.x, this.position.y)) {
+      this.die();
+    }
+
+    this._state = this.buildState();
   }
 
-  get state(): PlayerState { return this._state; }
+  get state(): PlayerState {
+    return this._state;
+  }
 
   reset(): void {
-    this.surface         = Surface.FLOOR;
-    this.targetSurface   = Surface.FLOOR;
-    this.surfaceT        = 1;
-    this.lateralOffset   = 0;
-    this.height          = 0;
-    this.jumpVelocity    = 0;
-    this.isGrounded      = true;
-    this.isGapFalling    = false;
-    this.isAlive         = true;
+    this.supportSurface = Surface.FLOOR;
+    this.gravitySurface = Surface.FLOOR;
+    this.transitionFrom = Surface.FLOOR;
+    this.transitionTo = Surface.FLOOR;
+    this.surfaceT = 1;
+
+    this.isGrounded = true;
+    this.isAlive = true;
     this.distanceTraveled = 0;
-    this._state          = this.buildState();
+
+    this.velocity.set(0, 0, 0);
+    SurfaceSystem.worldPosition(
+      Surface.FLOOR,
+      0,
+      CONFIG.PLAYER_COLLIDER_RADIUS,
+      0,
+      this.position,
+    );
+
+    this._state = this.buildState();
   }
 
-  // ─── Private: Movement ────────────────────────────────────────────────────
-
-  private advanceForward(dt: number, difficulty: DifficultyParams): void {
-    // Player moves in -Z direction (into the tunnel)
-    // distanceTraveled is tracked in world units for score
-    this.distanceTraveled += difficulty.speed * dt;
-  }
-
-  private handleLateral(dt: number, input: InputFrame, difficulty: DifficultyParams): void {
-    const speed = difficulty.lateralSpeed * dt;
-    let delta = 0;
-    if (input.moveLeft)  delta -= speed;
-    if (input.moveRight) delta += speed;
-    if (delta === 0) return;
-
-    this.lateralOffset += delta;
-  }
-
-  private handleJump(dt: number, input: InputFrame, difficulty: DifficultyParams): void {
-    void dt;
-    if (input.jump && this.isGrounded) {
-      this.jumpVelocity = difficulty.jumpStrength;
-      this.isGrounded   = false;
-      this.isGapFalling = false;
-      this.height       = 0.01;  // just off surface
-      // ANIM HOOK: onJump()
-    }
-  }
-
-  private handleEdgeSurfaceTransition(input: InputFrame): void {
-    if (this.surfaceT < 1) return;  // already transitioning
-
-    const W = CONFIG.TUNNEL_HALF_WIDTH;
-    const airborneAssist = CONFIG.AIRBORNE_EDGE_SHIFT_ASSIST;
-    const canAirShiftRight = !this.isGrounded && input.moveRight && this.lateralOffset >= (W - airborneAssist);
-    const canAirShiftLeft = !this.isGrounded && input.moveLeft && this.lateralOffset <= (-W + airborneAssist);
-
-    if (this.lateralOffset >= W || canAirShiftRight) {
-      this.beginShift(SurfaceSystem.shift(this.surface, 1), 1);
-      return;
-    }
-
-    if (this.lateralOffset <= -W || canAirShiftLeft) {
-      this.beginShift(SurfaceSystem.shift(this.surface, -1), -1);
-    }
-  }
-
-  private beginShift(newSurface: Surface, direction: 1 | -1): void {
-    const W = CONFIG.TUNNEL_HALF_WIDTH;
-
-    let newLateral: number;
-    let newHeight: number;
-
-    if (direction === 1) {
-      newLateral = -W + this.height;
-      newHeight  = W - this.lateralOffset;
-    } else {
-      newLateral = W - this.height;
-      newHeight  = W + this.lateralOffset;
-    }
-
-    this.targetSurface = newSurface;
-    this.surfaceT      = 0;
-    this.lateralOffset = newLateral;
-    this.height        = Math.max(0, newHeight);
-    if (this.height === 0 && this.jumpVelocity < 0) {
-      this.jumpVelocity = 0;
-      this.isGrounded   = true;
-      this.isGapFalling = false;
-    }
-    // ANIM HOOK: onSurfaceShiftBegin(this.surface, newSurface)
-  }
-
-  private applyGravity(dt: number, difficulty: DifficultyParams): void {
-    void difficulty;
-    if (this.isGrounded) return;
-
-    if (this.isGapFalling) {
-      // Gap fall goes away from the current surface (negative height).
-      this.jumpVelocity -= CONFIG.GRAVITY_STRENGTH * dt;
-      this.height       += this.jumpVelocity * dt;
-      return;
-    }
-
-    this.jumpVelocity -= CONFIG.GRAVITY_STRENGTH * dt;
-    this.height       += this.jumpVelocity * dt;
-
-    if (this.height <= 0) {
-      this.height       = 0;
-      this.jumpVelocity = 0;
-      this.isGrounded   = true;
-      this.isGapFalling = false;
-      // ANIM HOOK: onLand()
-    }
-  }
-
-  // ─── Private: Surface Transition ──────────────────────────────────────────
-
-  // Advance surface transition each frame
-  private updateTransition(dt: number): void {
+  advanceTransition(dt: number): void {
     if (this.surfaceT >= 1) return;
 
     this.surfaceT += dt / CONFIG.SURFACE_TRANSITION_DURATION;
-
     if (this.surfaceT >= 1) {
       this.surfaceT = 1;
-      this.surface  = this.targetSurface;
-      // ANIM HOOK: onSurfaceShiftComplete(this.surface)
+      this.transitionFrom = this.gravitySurface;
+      this.transitionTo = this.gravitySurface;
     }
+
+    this._state = this.buildState();
   }
 
-  // ─── Private: Collision ────────────────────────────────────────────────────
+  private advanceForward(dt: number, difficulty: DifficultyParams): void {
+    this.distanceTraveled += difficulty.speed * dt;
+    this.position.z = -this.distanceTraveled;
+  }
 
-  private resolveCollisions(chunks: ChunkManager): void {
-    const activeSurface = this.surfaceT >= 1 ? this.surface : this.targetSurface;
+  private applyLateralControl(dt: number, input: InputFrame, difficulty: DifficultyParams): void {
+    const intent = (input.moveRight ? 1 : 0) - (input.moveLeft ? 1 : 0);
+    if (intent === 0) return;
 
-    // Gap detection — only on the active/target surface when grounded
-    if (this.isGrounded && this.surfaceT >= 0.8) {
-      if (this.collision.checkGap(this._state, chunks)) {
-        // Start falling — player is in a gap
-        this.isGrounded   = false;
-        this.isGapFalling = true;
-        this.jumpVelocity = 0;
-        this.height       = 0;
+    const controlSurface = this.supportSurface ?? this.gravitySurface;
+    const axis = SurfaceSystem.lateralAxis(controlSurface);
+    const controlRatio = this.isGrounded ? 1 : CONFIG.AIR_CONTROL_RATIO;
+    const step = difficulty.lateralSpeed * controlRatio * dt * intent;
+
+    this.position.x += axis.x * step;
+    this.position.y += axis.y * step;
+  }
+
+  private tryJump(input: InputFrame, difficulty: DifficultyParams): void {
+    if (!input.jump || !this.isGrounded || this.supportSurface === null) return;
+
+    const normal = SurfaceSystem.inwardNormal(this.supportSurface);
+
+    this.isGrounded = false;
+    this.supportSurface = null;
+
+    this.velocity.x = normal.x * difficulty.jumpStrength;
+    this.velocity.y = normal.y * difficulty.jumpStrength;
+  }
+
+  private integratePhysics(dt: number): void {
+    if (this.isGrounded) {
+      this.velocity.set(0, 0, 0);
+      return;
+    }
+
+    SurfaceSystem.gravityDirection(this.gravitySurface, this.gravityDir);
+    this.velocity.x += this.gravityDir.x * CONFIG.GRAVITY_STRENGTH * dt;
+    this.velocity.y += this.gravityDir.y * CONFIG.GRAVITY_STRENGTH * dt;
+
+    this.position.x += this.velocity.x * dt;
+    this.position.y += this.velocity.y * dt;
+  }
+
+  private updateSupportState(input: InputFrame, chunks: ChunkManager): void {
+    if (this.isGrounded && this.supportSurface !== null) {
+      const surface = this.supportSurface;
+      let lateral = SurfaceSystem.lateralFromWorld(surface, this.position.x, this.position.y);
+      lateral = SurfaceSystem.clampLateral(lateral, CONFIG.PLAYER_COLLIDER_RADIUS);
+
+      const hasSupport = this.collision.hasSolidTile(chunks, this.position.z, surface, lateral);
+      const supportDistance = SurfaceSystem.distanceToSurface(surface, this.position.x, this.position.y);
+      const isTooFarFromSurface = supportDistance > CONFIG.PLAYER_COLLIDER_RADIUS + CONFIG.GROUND_SNAP_DISTANCE;
+
+      if (!hasSupport || isTooFarFromSurface) {
+        this.isGrounded = false;
+        this.supportSurface = null;
+      } else {
+        this.placeOnSurface(surface, lateral);
+        this.gravitySurface = surface;
+        this.velocity.set(0, 0, 0);
+        this.tryEdgeSwitch(input, chunks, lateral);
       }
     }
 
-    // Obstacle collision
-    if (this.collision.checkObstacle(this._state, chunks)) {
-      this.die();
-      return;
+    if (!this.isGrounded) {
+      const landed = this.collision.findLandingContact(
+        chunks,
+        this.position,
+        this.velocity,
+        this.position.z,
+        CONFIG.PLAYER_COLLIDER_RADIUS,
+        this.gravitySurface,
+        this.landingContact,
+      );
+
+      if (landed) {
+        this.landOnSurface(this.landingContact.surface, this.landingContact.lateral);
+      }
+    }
+  }
+
+  private tryEdgeSwitch(input: InputFrame, chunks: ChunkManager, lateral: number): boolean {
+    if (this.supportSurface === null) return false;
+
+    const edge = CONFIG.TUNNEL_HALF_WIDTH - CONFIG.PLAYER_COLLIDER_RADIUS;
+    if (input.moveRight && lateral >= edge - CONFIG.SURFACE_SWITCH_EDGE_EPSILON) {
+      return this.trySwitchDirection(1, chunks);
     }
 
-    // Fall-out detection: player fell through tunnel
-    if (!this.isGrounded && this.collision.checkFallOut(this._state)) {
-      this.die();
-      return;
+    if (input.moveLeft && lateral <= -edge + CONFIG.SURFACE_SWITCH_EDGE_EPSILON) {
+      return this.trySwitchDirection(-1, chunks);
     }
 
-    void activeSurface;
+    return false;
+  }
+
+  private trySwitchDirection(direction: 1 | -1, chunks: ChunkManager): boolean {
+    const sourceSurface = this.supportSurface;
+    if (sourceSurface === null) return false;
+
+    const targetSurface = SurfaceSystem.shift(sourceSurface, direction);
+    const targetLateral = SurfaceSystem.clampLateral(
+      SurfaceSystem.lateralFromWorld(targetSurface, this.position.x, this.position.y),
+      CONFIG.PLAYER_COLLIDER_RADIUS,
+    );
+
+    const distance = SurfaceSystem.distanceToSurface(targetSurface, this.position.x, this.position.y);
+    if (distance > CONFIG.PLAYER_COLLIDER_RADIUS + CONFIG.SURFACE_SWITCH_CONTACT_TOLERANCE) {
+      return false;
+    }
+
+    if (!this.collision.hasSolidTile(chunks, this.position.z, targetSurface, targetLateral)) {
+      return false;
+    }
+
+    this.landOnSurface(targetSurface, targetLateral);
+    return true;
+  }
+
+  private landOnSurface(surface: Surface, lateral: number): void {
+    const previous = this.gravitySurface;
+
+    this.supportSurface = surface;
+    this.gravitySurface = surface;
+    this.isGrounded = true;
+    this.velocity.set(0, 0, 0);
+
+    const clamped = SurfaceSystem.clampLateral(lateral, CONFIG.PLAYER_COLLIDER_RADIUS);
+    this.placeOnSurface(surface, clamped);
+
+    if (previous !== surface) {
+      this.transitionFrom = previous;
+      this.transitionTo = surface;
+      this.surfaceT = 0;
+    }
+  }
+
+  private placeOnSurface(surface: Surface, lateral: number): void {
+    SurfaceSystem.worldPosition(
+      surface,
+      lateral,
+      CONFIG.PLAYER_COLLIDER_RADIUS,
+      this.position.z,
+      this.position,
+    );
+  }
+
+  private checkObstacleHit(chunks: ChunkManager): void {
+    const obstacleSurface = this.supportSurface ?? this.gravitySurface;
+    const lateral = SurfaceSystem.lateralFromWorld(obstacleSurface, this.position.x, this.position.y);
+    const heightAboveSurface = Math.max(
+      0,
+      SurfaceSystem.distanceToSurface(obstacleSurface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS,
+    );
+
+    if (this.collision.checkObstacle(chunks, this.position.z, obstacleSurface, lateral, heightAboveSurface)) {
+      this.die();
+    }
   }
 
   private die(): void {
     this.isAlive = false;
-    // AUDIO HOOK: playDeathSound()
+    this.isGrounded = false;
+    this.supportSurface = null;
   }
-
-  // ─── State Snapshot ────────────────────────────────────────────────────────
 
   private buildState(): PlayerState {
-    // Compute world position from surface + offset + height
-    const playerZ = -this.distanceTraveled;  // moves in -Z direction
+    const metricSurface = this.supportSurface ?? this.gravitySurface;
+    const lateralOffset = SurfaceSystem.lateralFromWorld(metricSurface, this.position.x, this.position.y);
+    const height = Math.max(
+      0,
+      SurfaceSystem.distanceToSurface(metricSurface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS,
+    );
 
-    if (this.surfaceT < 1) {
-      // Position follows the target surface mapping immediately so no forced reroute.
-      SurfaceSystem.worldPosition(this.targetSurface, this.lateralOffset, this.height, playerZ, this._worldPos);
-    } else {
-      SurfaceSystem.worldPosition(this.surface, this.lateralOffset, this.height, playerZ, this._worldPos);
-    }
+    const normal = SurfaceSystem.inwardNormal(metricSurface);
+    const jumpVelocity = this.velocity.x * normal.x + this.velocity.y * normal.y;
+
+    const visualSurface = this.surfaceT < 1 ? this.transitionFrom : this.gravitySurface;
+    const visualTarget = this.surfaceT < 1 ? this.transitionTo : this.gravitySurface;
 
     return {
-      x: this._worldPos.x,
-      y: this._worldPos.y,
-      z: this._worldPos.z,
-      surface:          this.surface,
-      targetSurface:    this.targetSurface,
-      surfaceT:         this.surfaceT,
-      lateralOffset:    this.lateralOffset,
-      height:           this.height,
-      jumpVelocity:     this.jumpVelocity,
-      isGrounded:       this.isGrounded,
-      isAlive:          this.isAlive,
+      x: this.position.x,
+      y: this.position.y,
+      z: this.position.z,
+      surface: visualSurface,
+      targetSurface: visualTarget,
+      surfaceT: this.surfaceT,
+      lateralOffset,
+      height,
+      jumpVelocity,
+      isGrounded: this.isGrounded,
+      isAlive: this.isAlive,
       distanceTraveled: this.distanceTraveled,
     };
-  }
-
-  // Called each frame AFTER edge transition detection to advance transition
-  // Exposed so Game can call it in the correct tick order
-  advanceTransition(dt: number): void {
-    this.updateTransition(dt);
-    this._state = this.buildState();
   }
 }

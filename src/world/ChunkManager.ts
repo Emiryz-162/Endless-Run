@@ -191,7 +191,17 @@ export class ChunkManager {
           return { hasTile: false, obstacleType: -1 };
         }
 
-        // Obstacles are temporarily disabled.
+        // Keep authored obstacles from pattern definitions.
+        if (tile.obstacleType >= 0) {
+          return { hasTile: true, obstacleType: tile.obstacleType };
+        }
+
+        // Add a light amount of procedural obstacles as difficulty rises.
+        const proceduralObstacleChance = difficulty.obstacleChance * 0.35;
+        if (rng() < proceduralObstacleChance) {
+          return { hasTile: true, obstacleType: 0 };
+        }
+
         return { hasTile: true, obstacleType: -1 };
       })
     ) as [TileData[], TileData[], TileData[], TileData[]];

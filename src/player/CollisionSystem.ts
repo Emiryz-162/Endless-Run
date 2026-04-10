@@ -1,33 +1,99 @@
-import { PlayerState } from '../types';
+import * as THREE from 'three';
+import { Surface } from '../types';
 import { ChunkManager } from '../world/ChunkManager';
 import { CONFIG } from '../config';
+import { SurfaceSystem } from './SurfaceSystem';
+
+export interface SurfaceContact {
+  surface: Surface;
+  lateral: number;
+  distance: number;
+}
 
 export class CollisionSystem {
-  // Returns true if the tile directly under the player's feet is a gap.
-  checkGap(state: PlayerState, chunks: ChunkManager): boolean {
-    if (state.height > 0.5) return false;  // airborne
-
-    const tile = chunks.getTileAt(state.z, state.surface, state.lateralOffset);
-    if (tile === null) return false;  // no chunk data = assume solid (safety)
-    return !tile.hasTile;
+  hasSolidTile(chunks: ChunkManager, z: number, surface: Surface, lateral: number): boolean {
+    const tile = chunks.getTileAt(z, surface, lateral);
+    return tile !== null && tile.hasTile;
   }
 
-  // Returns true if the player is standing on a tile that has an obstacle.
-  checkObstacle(state: PlayerState, chunks: ChunkManager): boolean {
-    const chunk = chunks.getChunkAt(state.z);
-    if (!chunk || !chunk.data) return false;
+  resolveSolidPenetration(
+    chunks: ChunkManager,
+    position: THREE.Vector3,
+    velocity: THREE.Vector3,
+    z: number,
+    radius: number,
+  ): void {
+    for (let s = 0; s < 4; s++) {
+      const surface = s as Surface;
+      const lateral = SurfaceSystem.lateralFromWorld(surface, position.x, position.y);
+      if (!this.hasSolidTile(chunks, z, surface, lateral)) continue;
 
-    const tile = chunks.getTileAt(state.z, state.surface, state.lateralOffset);
-    if (!tile || tile.obstacleType < 0) return false;
+      const distance = SurfaceSystem.distanceToSurface(surface, position.x, position.y);
+      if (distance >= radius) continue;
 
-    if (state.height > 1.6) return false;  // jumped over obstacle
+      const correction = radius - distance;
+      const normal = SurfaceSystem.inwardNormal(surface);
+      position.x += normal.x * correction;
+      position.y += normal.y * correction;
 
-    return true;
+      const normalVelocity = velocity.x * normal.x + velocity.y * normal.y;
+      if (normalVelocity < 0) {
+        velocity.x -= normal.x * normalVelocity;
+        velocity.y -= normal.y * normalVelocity;
+      }
+    }
   }
 
-  // Returns true if the player has fallen completely out of the tunnel.
-  checkFallOut(state: PlayerState): boolean {
-    const W = CONFIG.TUNNEL_HALF_WIDTH;
-    return state.height < -(W * 2 + 1);
+  findLandingContact(
+    chunks: ChunkManager,
+    position: THREE.Vector3,
+    velocity: THREE.Vector3,
+    z: number,
+    radius: number,
+    preferredSurface: Surface,
+    out: SurfaceContact,
+  ): boolean {
+    let found = false;
+    let bestDistance = Number.POSITIVE_INFINITY;
+
+    for (let i = 0; i < 4; i++) {
+      const surface = ((preferredSurface + i) % 4) as Surface;
+      const lateral = SurfaceSystem.lateralFromWorld(surface, position.x, position.y);
+      if (!this.hasSolidTile(chunks, z, surface, lateral)) continue;
+
+      const distance = SurfaceSystem.distanceToSurface(surface, position.x, position.y);
+      if (distance > radius + CONFIG.LANDING_SNAP_DISTANCE) continue;
+
+      const normal = SurfaceSystem.inwardNormal(surface);
+      const normalVelocity = velocity.x * normal.x + velocity.y * normal.y;
+      if (normalVelocity > CONFIG.LANDING_SEPARATION_SPEED_MAX) continue;
+
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        out.surface = surface;
+        out.lateral = lateral;
+        out.distance = distance;
+        found = true;
+      }
+    }
+
+    return found;
+  }
+
+  checkObstacle(
+    chunks: ChunkManager,
+    z: number,
+    surface: Surface,
+    lateral: number,
+    heightAboveSurface: number,
+  ): boolean {
+    const tile = chunks.getTileAt(z, surface, lateral);
+    if (!tile || !tile.hasTile || tile.obstacleType < 0) return false;
+    return heightAboveSurface <= CONFIG.OBSTACLE_CLEARANCE_HEIGHT;
+  }
+
+  isKillVolume(x: number, y: number): boolean {
+    const limit = CONFIG.TUNNEL_HALF_WIDTH + CONFIG.KILL_ZONE_EXTRA_DISTANCE;
+    return Math.abs(x) > limit || Math.abs(y) > limit;
   }
 }
