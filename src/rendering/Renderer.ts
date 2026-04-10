@@ -24,15 +24,12 @@ export class Renderer {
       CONFIG.FAR,
     );
 
-    // Mobile: detect pixel ratio, cap it
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, CONFIG.PIXEL_RATIO_MAX);
-
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: pixelRatio < 2,  // antialias only on low-DPR screens
+      antialias: false,  // PERF: always disabled for mobile stability
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.PIXEL_RATIO_MAX));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = false;  // PERF: no shadows
 
@@ -55,6 +52,7 @@ export class Renderer {
   private onResize(_canvas: HTMLCanvasElement): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.PIXEL_RATIO_MAX));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);

@@ -90,9 +90,10 @@ export class PlayerVisual {
     this.prevLateralOffset = state.lateralOffset;
 
     const leanTarget = phase === GamePhase.PLAYING
-      ? THREE.MathUtils.clamp(-lateralVelocity * A.LEAN_FACTOR, -A.LEAN_MAX, A.LEAN_MAX)
+      ? THREE.MathUtils.clamp(lateralVelocity * A.LEAN_FACTOR, -A.LEAN_MAX, A.LEAN_MAX)
       : 0;
-    this.currentLean += (leanTarget - this.currentLean) * Math.min(A.LEAN_SMOOTH * dt, 1);
+    const leanBlend = Math.min(A.LEAN_SMOOTH * dt, 0.35);
+    this.currentLean += (leanTarget - this.currentLean) * leanBlend;
     this.modelAnchor.rotation.z = this.currentLean;
 
     if (!state.isAlive || phase === GamePhase.DEAD) {

@@ -9,6 +9,7 @@ import { DifficultyManager } from './world/DifficultyManager';
 import { PatternLibrary } from './world/PatternLibrary';
 import { HUD } from './ui/HUD';
 import { GamePhase, PlayerState } from './types';
+import { PerfSampler } from './core/PerfSampler';
 
 // Top-level orchestrator. Owns all systems, drives the state machine.
 // Nothing outside this class wires systems together.
@@ -25,6 +26,7 @@ export class Game {
   private readonly player:     PlayerController;
   private readonly playerVisual: PlayerVisual;
   private readonly hud:        HUD;
+  private readonly perf: PerfSampler;
   private lastPlayerState: PlayerState;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -34,6 +36,7 @@ export class Game {
     this.input      = new InputManager();
     this.difficulty = new DifficultyManager();
     this.hud        = new HUD();
+    this.perf       = new PerfSampler();
 
     const library = new PatternLibrary();
     this.chunks   = new ChunkManager(this.renderer.scene, library);
@@ -72,6 +75,13 @@ export class Game {
     this.playerVisual.update(dt, this.lastPlayerState, this.phase);
     this.input.clearOneShot();
     this.renderer.render();
+
+    const perfSnapshot = this.perf.sample(
+      dt,
+      this.renderer.renderer.info.render.calls,
+      this.chunks.activeChunkCount,
+    );
+    this.hud.updatePerf(perfSnapshot);
   }
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
@@ -109,6 +119,7 @@ export class Game {
     this.difficulty.reset();
     this.chunks.reset();
     this.player.reset();
+    this.perf.reset();
     this.lastPlayerState = this.player.state;
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.hud.reset();
