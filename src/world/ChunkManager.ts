@@ -168,7 +168,7 @@ export class ChunkManager {
     const rng = seededRandom(index);
 
     // First 5 chunks: all 4 surfaces fully solid — lets player learn surface shifting safely
-    if (index < 5) {
+    if (index < 1) {
       const solidRow = (): TileData[] =>
         Array.from({ length: N }, () => ({ hasTile: true, obstacleType: -1 }));
       return {
@@ -184,21 +184,26 @@ export class ChunkManager {
     // Apply difficulty-driven variation to the pattern's tiles
     const surfaces = pattern.surfaces.map(surfaceTiles =>
       surfaceTiles.map((tile): TileData => {
-        if (!tile.hasTile) return tile;
+        if (!tile.hasTile) return { hasTile: false, obstacleType: -1 };
 
         // Maybe add a gap based on difficulty
-        if (rng() < difficulty.gapChance * 0.4) {
+        if (rng() < difficulty.gapChance) {
           return { hasTile: false, obstacleType: -1 };
         }
 
-        // Maybe add an obstacle based on difficulty
-        if (tile.obstacleType < 0 && rng() < difficulty.obstacleChance * 0.3) {
-          return { hasTile: true, obstacleType: 0 };
-        }
-
-        return tile;
+        // Obstacles are temporarily disabled.
+        return { hasTile: true, obstacleType: -1 };
       })
     ) as [TileData[], TileData[], TileData[], TileData[]];
+
+    // Prototype tuning: keep gaps present on every surface.
+    for (const surfaceTiles of surfaces) {
+      const hasAnyGap = surfaceTiles.some((tile) => !tile.hasTile);
+      if (!hasAnyGap && surfaceTiles.length > 0) {
+        const gapIndex = Math.floor(rng() * surfaceTiles.length);
+        surfaceTiles[gapIndex] = { hasTile: false, obstacleType: -1 };
+      }
+    }
 
     return {
       index,

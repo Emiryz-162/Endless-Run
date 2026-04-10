@@ -18,6 +18,7 @@ export class PlayerController {
   private height:         number   = 0;
   private jumpVelocity:   number   = 0;
   private isGrounded:     boolean  = true;
+  private isGapFalling:   boolean  = false;
   private isAlive:        boolean  = true;
   private distanceTraveled: number = 0;
 
@@ -41,7 +42,7 @@ export class PlayerController {
     this.advanceForward(dt, difficulty);
     this.handleLateral(dt, input, difficulty);
     this.handleJump(dt, input, difficulty);
-    this.handleEdgeSurfaceTransition();
+    this.handleEdgeSurfaceTransition(input);
     this.applyGravity(dt, difficulty);
     this._state = this.buildState();  // build state before collision so checks use current position
     this.resolveCollisions(chunks);
@@ -57,6 +58,7 @@ export class PlayerController {
     this.height          = 0;
     this.jumpVelocity    = 0;
     this.isGrounded      = true;
+    this.isGapFalling    = false;
     this.isAlive         = true;
     this.distanceTraveled = 0;
     this._state          = this.buildState();
@@ -85,22 +87,26 @@ export class PlayerController {
     if (input.jump && this.isGrounded) {
       this.jumpVelocity = difficulty.jumpStrength;
       this.isGrounded   = false;
+      this.isGapFalling = false;
       this.height       = 0.01;  // just off surface
       // ANIM HOOK: onJump()
     }
   }
 
-  private handleEdgeSurfaceTransition(): void {
+  private handleEdgeSurfaceTransition(input: InputFrame): void {
     if (this.surfaceT < 1) return;  // already transitioning
 
     const W = CONFIG.TUNNEL_HALF_WIDTH;
+    const airborneAssist = CONFIG.AIRBORNE_EDGE_SHIFT_ASSIST;
+    const canAirShiftRight = !this.isGrounded && input.moveRight && this.lateralOffset >= (W - airborneAssist);
+    const canAirShiftLeft = !this.isGrounded && input.moveLeft && this.lateralOffset <= (-W + airborneAssist);
 
-    if (this.lateralOffset >= W) {
+    if (this.lateralOffset >= W || canAirShiftRight) {
       this.beginShift(SurfaceSystem.shift(this.surface, 1), 1);
       return;
     }
 
-    if (this.lateralOffset <= -W) {
+    if (this.lateralOffset <= -W || canAirShiftLeft) {
       this.beginShift(SurfaceSystem.shift(this.surface, -1), -1);
     }
   }
@@ -126,6 +132,7 @@ export class PlayerController {
     if (this.height === 0 && this.jumpVelocity < 0) {
       this.jumpVelocity = 0;
       this.isGrounded   = true;
+      this.isGapFalling = false;
     }
     // ANIM HOOK: onSurfaceShiftBegin(this.surface, newSurface)
   }
@@ -134,6 +141,13 @@ export class PlayerController {
     void difficulty;
     if (this.isGrounded) return;
 
+    if (this.isGapFalling) {
+      // Gap fall goes away from the current surface (negative height).
+      this.jumpVelocity -= CONFIG.GRAVITY_STRENGTH * dt;
+      this.height       += this.jumpVelocity * dt;
+      return;
+    }
+
     this.jumpVelocity -= CONFIG.GRAVITY_STRENGTH * dt;
     this.height       += this.jumpVelocity * dt;
 
@@ -141,6 +155,7 @@ export class PlayerController {
       this.height       = 0;
       this.jumpVelocity = 0;
       this.isGrounded   = true;
+      this.isGapFalling = false;
       // ANIM HOOK: onLand()
     }
   }
@@ -170,6 +185,7 @@ export class PlayerController {
       if (this.collision.checkGap(this._state, chunks)) {
         // Start falling — player is in a gap
         this.isGrounded   = false;
+        this.isGapFalling = true;
         this.jumpVelocity = 0;
         this.height       = 0;
       }

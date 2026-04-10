@@ -28,6 +28,6 @@ export class CollisionSystem {
   // Returns true if the player has fallen completely out of the tunnel.
   checkFallOut(state: PlayerState): boolean {
     const W = CONFIG.TUNNEL_HALF_WIDTH;
-    return state.height > W * 2 + 1;
+    return state.height < -(W * 2 + 1);
   }
 }

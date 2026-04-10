@@ -5,7 +5,7 @@ export const CONFIG = {
   // ── Tunnel geometry ───────────────────────────────────────────────────
   TUNNEL_HALF_WIDTH:  4.5,   // half-extent of tunnel cross-section (XY)
   CHUNK_LENGTH:       20,    // world units per chunk along -Z axis
-  TILES_PER_CHUNK:    10,    // number of tile slots per surface per chunk
+  TILES_PER_CHUNK:    5,     // number of tile slots per surface per chunk (prototype)
   TILE_WIDTH:         2.5,   // lateral width of each tile (covers surface width / tiles)
 
   // ── Pool / chunk management ───────────────────────────────────────────
@@ -23,6 +23,7 @@ export const CONFIG = {
 
   // ── Surface transition ─────────────────────────────────────────────────
   SURFACE_TRANSITION_DURATION: 0.22,  // seconds; fast enough to be snappy
+  AIRBORNE_EDGE_SHIFT_ASSIST:  0.15,  // trigger edge shift slightly earlier while airborne + steering
 
   // ── Camera ─────────────────────────────────────────────────────────────
   FOV:                    62,
@@ -48,8 +49,8 @@ export const CONFIG = {
     OBS_CHANCE_MIN:    0.08,
     OBS_CHANCE_MAX:    0.52,
 
-    GAP_CHANCE_MIN:    0.00,
-    GAP_CHANCE_MAX:    0.38,
+    GAP_CHANCE_MIN:    0.15,
+    GAP_CHANCE_MAX:    0.65,
 
     SHIFT_RATE_MIN:    0.00,
     SHIFT_RATE_MAX:    0.28,
