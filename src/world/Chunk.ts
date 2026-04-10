@@ -14,6 +14,8 @@ const ENABLE_CHUNK_BACKDROP = false;
 const MAX_SOLID_TILES_PER_CHUNK = N * 4;
 const MAX_GRASS_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.GRASS_PER_TILE;
 const MAX_FLOWER_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.FLOWERS_PER_TILE;
+const GRASS_VARIANT_COUNT = 4;
+const MAX_GRASS_DECOR_PER_VARIANT = Math.ceil(MAX_GRASS_DECOR_PER_CHUNK / GRASS_VARIANT_COUNT);
 
 const DECOR_SALT_GRASS = 0x1f123bb5;
 const DECOR_SALT_FLOWER = 0x6b5fca6a;
@@ -66,8 +68,7 @@ export interface ChunkSharedAssets {
   railPostMat: THREE.MeshLambertMaterial;
   railLineGeo: THREE.BoxGeometry;
   railLineMat: THREE.MeshLambertMaterial;
-  decorGrassGeo: THREE.BufferGeometry;
-  decorGrassMat: THREE.Material | THREE.Material[];
+  decorGrassVariants: DecorationModelAsset[];
   decorFlowerGeo: THREE.BufferGeometry;
   decorFlowerMat: THREE.Material | THREE.Material[];
   decorFlowerAltGeo: THREE.BufferGeometry;
@@ -83,9 +84,16 @@ type DecorationMaterialKind = 'grass' | 'flower';
 type DecorationExtractMode = 'merge' | 'lowest_mesh';
 
 interface DecorationCursor {
-  grass: number;
+  grass: number[];
   flower: number;
   flowerAlt: number;
+}
+
+interface DecorationMeshEntry {
+  geometry: THREE.BufferGeometry;
+  materials: THREE.Material[];
+  vertexCount: number;
+  groups: Array<{ start: number; count: number; materialIndex: number }>;
 }
 
 interface ObstacleSlot {
@@ -126,7 +134,7 @@ export class Chunk {
   private static modelsRequested = false;
   private static mushroomTemplate: THREE.Object3D | null = null;
   private static thornTemplate: THREE.Object3D | null = null;
-  private static grassDecorAsset: DecorationModelAsset | null = null;
+  private static grassDecorAssets: DecorationModelAsset[] = [];
   private static flowerDecorAsset: DecorationModelAsset | null = null;
   private static flowerAltDecorAsset: DecorationModelAsset | null = null;
   private static mushroomScale = 1;
@@ -142,7 +150,7 @@ export class Chunk {
   readonly group: THREE.Group;
   readonly tileInstances: THREE.InstancedMesh[];
   readonly backdropMeshes: THREE.Mesh[];
-  readonly grassDecorInstances: THREE.InstancedMesh;
+  readonly grassDecorInstances: THREE.InstancedMesh[];
   readonly flowerDecorInstances: THREE.InstancedMesh;
   readonly flowerAltDecorInstances: THREE.InstancedMesh;
 
@@ -155,7 +163,11 @@ export class Chunk {
   private readonly tileDummy = new THREE.Object3D();
   private readonly decorDummy = new THREE.Object3D();
   private readonly tileHiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
-  private readonly decorationCursor: DecorationCursor = { grass: 0, flower: 0, flowerAlt: 0 };
+  private readonly decorationCursor: DecorationCursor = {
+    grass: Array.from({ length: GRASS_VARIANT_COUNT }, () => 0),
+    flower: 0,
+    flowerAlt: 0,
+  };
 
   constructor(private readonly assets: ChunkSharedAssets) {
     this.group = new THREE.Group();
@@ -187,15 +199,20 @@ export class Chunk {
       }
     }
 
-    this.grassDecorInstances = new THREE.InstancedMesh(
-      this.assets.decorGrassGeo,
-      this.assets.decorGrassMat,
-      MAX_GRASS_DECOR_PER_CHUNK,
-    );
-    this.grassDecorInstances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.grassDecorInstances.frustumCulled = false;
-    this.grassDecorInstances.count = 0;
-    this.group.add(this.grassDecorInstances);
+    this.grassDecorInstances = [];
+    for (let i = 0; i < GRASS_VARIANT_COUNT; i++) {
+      const variant = this.assets.decorGrassVariants[i] ?? this.assets.decorGrassVariants[0];
+      const mesh = new THREE.InstancedMesh(
+        variant.geometry,
+        variant.material,
+        MAX_GRASS_DECOR_PER_VARIANT,
+      );
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.group.add(mesh);
+      this.grassDecorInstances.push(mesh);
+    }
 
     this.flowerDecorInstances = new THREE.InstancedMesh(
       this.assets.decorFlowerGeo,
@@ -254,8 +271,10 @@ export class Chunk {
       instanced.instanceMatrix.needsUpdate = true;
     }
 
-    this.grassDecorInstances.count = 0;
-    this.grassDecorInstances.instanceMatrix.needsUpdate = true;
+    for (const grassMesh of this.grassDecorInstances) {
+      grassMesh.count = 0;
+      grassMesh.instanceMatrix.needsUpdate = true;
+    }
     this.flowerDecorInstances.count = 0;
     this.flowerDecorInstances.instanceMatrix.needsUpdate = true;
     this.flowerAltDecorInstances.count = 0;
@@ -308,7 +327,9 @@ export class Chunk {
     if (!this.data) return;
 
     let obstacleSlotIdx = 0;
-    this.decorationCursor.grass = 0;
+    for (let i = 0; i < GRASS_VARIANT_COUNT; i++) {
+      this.decorationCursor.grass[i] = 0;
+    }
     this.decorationCursor.flower = 0;
     this.decorationCursor.flowerAlt = 0;
 
@@ -344,8 +365,11 @@ export class Chunk {
       this.clearObstacleSlot(this.obstacleSlots[i]);
     }
 
-    this.grassDecorInstances.count = this.decorationCursor.grass;
-    this.grassDecorInstances.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < this.grassDecorInstances.length; i++) {
+      const grassMesh = this.grassDecorInstances[i];
+      grassMesh.count = this.decorationCursor.grass[i] ?? 0;
+      grassMesh.instanceMatrix.needsUpdate = true;
+    }
     this.flowerDecorInstances.count = this.decorationCursor.flower;
     this.flowerDecorInstances.instanceMatrix.needsUpdate = true;
     this.flowerAltDecorInstances.count = this.decorationCursor.flowerAlt;
@@ -362,22 +386,26 @@ export class Chunk {
     if (!CONFIG.DECORATION.ENABLED) return;
 
     for (let i = 0; i < CONFIG.DECORATION.GRASS_PER_TILE; i++) {
-      if (this.decorationCursor.grass >= MAX_GRASS_DECOR_PER_CHUNK) break;
-
       const slot = i + 1;
+      const preferredVariant = Math.floor(
+        this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_GRASS ^ 0x2bb4d1a7) * GRASS_VARIANT_COUNT,
+      );
+      const assigned = this.acquireGrassSlot(preferredVariant);
+      if (!assigned) break;
+
       const lateralJitter = this.decorSignedRange(
         surfaceIdx,
         tileIdx,
         slot,
         DECOR_SALT_GRASS ^ 0x11af2673,
-        TW * CONFIG.DECORATION.LATERAL_SPREAD_RATIO * 0.5,
+        TW * 0.42,
       );
       const zJitter = this.decorSignedRange(
         surfaceIdx,
         tileIdx,
         slot,
         DECOR_SALT_GRASS ^ 0x5c9f2f41,
-        CL * CONFIG.DECORATION.DEPTH_SPREAD_RATIO * 0.5,
+        CL * 0.38,
       );
       const scale = THREE.MathUtils.lerp(
         CONFIG.DECORATION.GRASS_SCALE_MIN,
@@ -387,8 +415,8 @@ export class Chunk {
       const spin = this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_GRASS ^ 0x2d0f6e39) * Math.PI * 2;
 
       this.writeDecorationInstance(
-        this.grassDecorInstances,
-        this.decorationCursor.grass,
+        this.grassDecorInstances[assigned.variant],
+        assigned.index,
         surface,
         lateral,
         localZ,
@@ -397,7 +425,6 @@ export class Chunk {
         scale,
         spin,
       );
-      this.decorationCursor.grass++;
     }
 
     for (let i = 0; i < CONFIG.DECORATION.FLOWERS_PER_TILE; i++) {
@@ -482,6 +509,17 @@ export class Chunk {
     span: number,
   ): number {
     return (this.decorRand01(surfaceIdx, tileIdx, slotIdx, salt) - 0.5) * span * 2;
+  }
+
+  private acquireGrassSlot(preferredVariant: number): { variant: number; index: number } | null {
+    for (let attempt = 0; attempt < GRASS_VARIANT_COUNT; attempt++) {
+      const variant = (preferredVariant + attempt) % GRASS_VARIANT_COUNT;
+      const index = this.decorationCursor.grass[variant] ?? 0;
+      if (index >= MAX_GRASS_DECOR_PER_VARIANT) continue;
+      this.decorationCursor.grass[variant] = index + 1;
+      return { variant, index };
+    }
+    return null;
   }
 
   private createObstacleSlot(): ObstacleSlot {
@@ -712,9 +750,13 @@ export class Chunk {
   }
 
   private applyDecorationModelOverrides(): void {
-    if (Chunk.grassDecorAsset) {
-      this.grassDecorInstances.geometry = Chunk.grassDecorAsset.geometry;
-      this.grassDecorInstances.material = Chunk.grassDecorAsset.material;
+    if (Chunk.grassDecorAssets.length > 0) {
+      for (let i = 0; i < this.grassDecorInstances.length; i++) {
+        const asset = Chunk.grassDecorAssets[i] ?? Chunk.grassDecorAssets[Chunk.grassDecorAssets.length - 1];
+        if (!asset) continue;
+        this.grassDecorInstances[i].geometry = asset.geometry;
+        this.grassDecorInstances[i].material = asset.material;
+      }
     }
 
     if (Chunk.flowerDecorAsset) {
@@ -782,17 +824,17 @@ export class Chunk {
     this.loader.load(
       '/assets/models/low_poly_grass_pack.glb',
       (gltf) => {
-        const decor = this.extractDecorationAsset(
+        const decor = this.extractDecorationVariants(
           gltf.scene,
           CONFIG.DECORATION.GRASS_MODEL_HEIGHT,
           'grass',
-          'merge',
+          GRASS_VARIANT_COUNT,
         );
-        if (!decor) {
+        if (decor.length === 0) {
           console.warn('[Chunk] Grass model has no mesh, using fallback.');
           return;
         }
-        this.grassDecorAsset = decor;
+        this.grassDecorAssets = decor;
         this.syncDecorationModelsToChunks();
       },
       undefined,
@@ -867,32 +909,7 @@ export class Chunk {
     materialKind: DecorationMaterialKind,
     mode: DecorationExtractMode,
   ): DecorationModelAsset | null {
-    const meshEntries: Array<{
-      geometry: THREE.BufferGeometry;
-      materials: THREE.Material[];
-      vertexCount: number;
-      groups: Array<{ start: number; count: number; materialIndex: number }>;
-    }> = [];
-
-    root.updateMatrixWorld(true);
-    root.traverse((obj) => {
-      const mesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
-      if (!mesh.isMesh) return;
-      if (!(mesh.geometry instanceof THREE.BufferGeometry)) return;
-
-      const geometry = mesh.geometry.clone();
-      geometry.applyMatrix4(mesh.matrixWorld);
-
-      const meshMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const materials = meshMaterials.map((mat) => this.cloneAndNormalizeMaterial(mat, materialKind));
-      const vertexCount = geometry.attributes.position?.count ?? 0;
-      const groups = mesh.geometry.groups.map((group) => ({
-        start: group.start,
-        count: group.count,
-        materialIndex: group.materialIndex ?? 0,
-      }));
-      meshEntries.push({ geometry, materials, vertexCount, groups });
-    });
+    const meshEntries = this.collectDecorationMeshEntries(root, materialKind);
 
     if (meshEntries.length === 0) return null;
 
@@ -918,7 +935,7 @@ export class Chunk {
       lightweightGeometry.computeBoundingSphere();
 
       return {
-        geometry: lightweightGeometry,
+        geometry: this.normalizeDecorationGeometry(lightweightGeometry, targetHeight),
         material: lightest.materials.length === 1 ? lightest.materials[0] : lightest.materials,
       };
     }
@@ -950,8 +967,72 @@ export class Chunk {
 
     const geometry = mergeGeometries(geometries, true);
     if (!geometry) return null;
+    return {
+      geometry: this.normalizeDecorationGeometry(geometry, targetHeight),
+      material: materials.length === 1 ? materials[0] : materials,
+    };
+  }
+
+  private static extractDecorationVariants(
+    root: THREE.Object3D,
+    targetHeight: number,
+    materialKind: DecorationMaterialKind,
+    maxVariants: number,
+  ): DecorationModelAsset[] {
+    const entries = this.collectDecorationMeshEntries(root, materialKind);
+    if (entries.length === 0) return [];
+
+    entries.sort((a, b) => a.vertexCount - b.vertexCount);
+    const selected = entries.slice(0, Math.max(1, maxVariants));
+    const variants: DecorationModelAsset[] = selected.map((entry) => ({
+      geometry: this.normalizeDecorationGeometry(entry.geometry, targetHeight),
+      material: entry.materials.length === 1 ? entry.materials[0] : entry.materials,
+    }));
+
+    while (variants.length < maxVariants) {
+      const src = variants[variants.length % selected.length];
+      variants.push({
+        geometry: src.geometry.clone(),
+        material: this.cloneMaterialCollection(src.material),
+      });
+    }
+
+    return variants;
+  }
+
+  private static collectDecorationMeshEntries(
+    root: THREE.Object3D,
+    materialKind: DecorationMaterialKind,
+  ): DecorationMeshEntry[] {
+    const entries: DecorationMeshEntry[] = [];
+    root.updateMatrixWorld(true);
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
+      if (!mesh.isMesh) return;
+      if (!(mesh.geometry instanceof THREE.BufferGeometry)) return;
+
+      const geometry = mesh.geometry.clone();
+      geometry.applyMatrix4(mesh.matrixWorld);
+      const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mat) =>
+        this.cloneAndNormalizeMaterial(mat, materialKind),
+      );
+      const groups = mesh.geometry.groups.map((group) => ({
+        start: group.start,
+        count: group.count,
+        materialIndex: group.materialIndex ?? 0,
+      }));
+      const vertexCount = geometry.attributes.position?.count ?? 0;
+      entries.push({ geometry, materials, groups, vertexCount });
+    });
+    return entries;
+  }
+
+  private static normalizeDecorationGeometry(
+    geometry: THREE.BufferGeometry,
+    targetHeight: number,
+  ): THREE.BufferGeometry {
     geometry.computeBoundingBox();
-    if (!geometry.boundingBox) return null;
+    if (!geometry.boundingBox) return geometry;
 
     const bounds = geometry.boundingBox;
     const sourceHeight = Math.max(bounds.max.y - bounds.min.y, 0.0001);
@@ -961,11 +1042,16 @@ export class Chunk {
     const scale = targetHeight / sourceHeight;
     geometry.scale(scale, scale, scale);
     geometry.computeBoundingSphere();
+    return geometry;
+  }
 
-    return {
-      geometry,
-      material: materials.length === 1 ? materials[0] : materials,
-    };
+  private static cloneMaterialCollection(
+    material: THREE.Material | THREE.Material[],
+  ): THREE.Material | THREE.Material[] {
+    if (Array.isArray(material)) {
+      return material.map((entry) => entry.clone());
+    }
+    return material.clone();
   }
 
   private static cloneAndNormalizeMaterial(
@@ -1120,8 +1206,24 @@ export class Chunk {
     const railLineGeo = new THREE.BoxGeometry(1, CONFIG.THORN_RAIL_THICKNESS, CONFIG.THORN_RAIL_THICKNESS);
     const railLineMat = new THREE.MeshLambertMaterial({ color: 0x9aa6b2 });
 
-    const decorGrassGeo = new THREE.ConeGeometry(TW * 0.055, CONFIG.DECORATION.GRASS_MODEL_HEIGHT, 4);
-    const decorGrassMat = new THREE.MeshLambertMaterial({ color: 0x46a758 });
+    const decorGrassVariants: DecorationModelAsset[] = [
+      {
+        geometry: new THREE.ConeGeometry(TW * 0.055, CONFIG.DECORATION.GRASS_MODEL_HEIGHT, 4),
+        material: new THREE.MeshLambertMaterial({ color: 0x46a758 }),
+      },
+      {
+        geometry: new THREE.ConeGeometry(TW * 0.05, CONFIG.DECORATION.GRASS_MODEL_HEIGHT * 0.92, 5),
+        material: new THREE.MeshLambertMaterial({ color: 0x3f9b54 }),
+      },
+      {
+        geometry: new THREE.ConeGeometry(TW * 0.06, CONFIG.DECORATION.GRASS_MODEL_HEIGHT * 0.86, 3),
+        material: new THREE.MeshLambertMaterial({ color: 0x4db56a }),
+      },
+      {
+        geometry: new THREE.ConeGeometry(TW * 0.048, CONFIG.DECORATION.GRASS_MODEL_HEIGHT * 1.04, 6),
+        material: new THREE.MeshLambertMaterial({ color: 0x3aa84f }),
+      },
+    ];
 
     const decorFlowerGeo = new THREE.ConeGeometry(TW * 0.048, CONFIG.DECORATION.FLOWER_MODEL_HEIGHT, 5);
     const decorFlowerMat = new THREE.MeshLambertMaterial({ color: 0xf973a4 });
@@ -1142,8 +1244,7 @@ export class Chunk {
       railPostMat,
       railLineGeo,
       railLineMat,
-      decorGrassGeo,
-      decorGrassMat,
+      decorGrassVariants,
       decorFlowerGeo,
       decorFlowerMat,
       decorFlowerAltGeo,
