@@ -54,6 +54,18 @@ export class PlayerController {
     this.integratePhysics(dt);
     this.updateGapFallCommit();
 
+    if (this.collision.isTileBacksideDeadzone(
+      chunks,
+      this.position.z,
+      this.position.x,
+      this.position.y,
+      CONFIG.PLAYER_COLLIDER_RADIUS,
+    )) {
+      this.die();
+      this._state = this.buildState();
+      return;
+    }
+
     if (!this.gapFallCommitted) {
       this.collision.resolveSolidPenetration(
         chunks,
