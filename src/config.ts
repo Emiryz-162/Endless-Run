@@ -160,6 +160,24 @@ export const CONFIG = {
     MAX_OBSTACLES_PER_SURFACE_MAX: 1,
   },
 
+  // Visual-only tile decoration (no gameplay collision).
+  DECORATION: {
+    ENABLED: true,
+    GRASS_PER_TILE: 8,
+    FLOWERS_PER_TILE: 1,
+    FLOWER_ALT_RATIO: 0.85,
+    LATERAL_SPREAD_RATIO: 0.92,
+    DEPTH_SPREAD_RATIO: 0.96,
+    INWARD_OFFSET: 0.02,
+    GRASS_MODEL_HEIGHT: 0.36,
+    FLOWER_MODEL_HEIGHT: 0.1,
+    FLOWER_ALT_MODEL_HEIGHT: 0.38,
+    GRASS_SCALE_MIN: 0.82,
+    GRASS_SCALE_MAX: 1.24,
+    FLOWER_SCALE_MIN: 0.86,
+    FLOWER_SCALE_MAX: 1.2,
+  },
+
   // Palette-driven colors (single source: src/config/palette.ts)
   COLOR: {
     TUNNEL_BG: THEME.tunnelBackground,

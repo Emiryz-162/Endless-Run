@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ChunkData, ObstacleType, Surface } from '../types';
 import { CONFIG } from '../config';
 
@@ -9,6 +10,13 @@ const N = CONFIG.TILES_PER_CHUNK;
 const TW = (W * 2) / N;
 const SLAB = 0.18;
 const MAX_OBSTACLES_PER_CHUNK = N * 4;
+const MAX_SOLID_TILES_PER_CHUNK = N * 4;
+const MAX_GRASS_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.GRASS_PER_TILE;
+const MAX_FLOWER_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.FLOWERS_PER_TILE;
+
+const DECOR_SALT_GRASS = 0x1f123bb5;
+const DECOR_SALT_FLOWER = 0x6b5fca6a;
+const DECOR_SALT_FLOWER_ALT = 0x02e5be93;
 
 const TILE_COLORS = [
   CONFIG.COLOR.FLOOR,
@@ -57,6 +65,26 @@ export interface ChunkSharedAssets {
   railPostMat: THREE.MeshLambertMaterial;
   railLineGeo: THREE.BoxGeometry;
   railLineMat: THREE.MeshLambertMaterial;
+  decorGrassGeo: THREE.BufferGeometry;
+  decorGrassMat: THREE.Material | THREE.Material[];
+  decorFlowerGeo: THREE.BufferGeometry;
+  decorFlowerMat: THREE.Material | THREE.Material[];
+  decorFlowerAltGeo: THREE.BufferGeometry;
+  decorFlowerAltMat: THREE.Material | THREE.Material[];
+}
+
+interface DecorationModelAsset {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material | THREE.Material[];
+}
+
+type DecorationMaterialKind = 'grass' | 'flower';
+type DecorationExtractMode = 'merge' | 'lowest_mesh';
+
+interface DecorationCursor {
+  grass: number;
+  flower: number;
+  flowerAlt: number;
 }
 
 interface ObstacleSlot {
@@ -97,6 +125,9 @@ export class Chunk {
   private static modelsRequested = false;
   private static mushroomTemplate: THREE.Object3D | null = null;
   private static thornTemplate: THREE.Object3D | null = null;
+  private static grassDecorAsset: DecorationModelAsset | null = null;
+  private static flowerDecorAsset: DecorationModelAsset | null = null;
+  private static flowerAltDecorAsset: DecorationModelAsset | null = null;
   private static mushroomScale = 1;
   private static thornScale = 1;
   private static mushroomHitRadius: number = TW * 0.25;
@@ -105,10 +136,14 @@ export class Chunk {
   private static thornHitRadius: number = CONFIG.THORN_MODEL_RADIUS;
   private static thornHitHalfDepth: number = CONFIG.THORN_MODEL_RADIUS;
   private static readonly liveSlots = new Set<ObstacleSlot>();
+  private static readonly liveChunks = new Set<Chunk>();
 
   readonly group: THREE.Group;
   readonly tileInstances: THREE.InstancedMesh[];
   readonly backdropMeshes: THREE.Mesh[];
+  readonly grassDecorInstances: THREE.InstancedMesh;
+  readonly flowerDecorInstances: THREE.InstancedMesh;
+  readonly flowerAltDecorInstances: THREE.InstancedMesh;
 
   data: ChunkData | null = null;
   worldZ = 0;
@@ -117,7 +152,9 @@ export class Chunk {
 
   private readonly obstacleSlots: ObstacleSlot[] = [];
   private readonly tileDummy = new THREE.Object3D();
+  private readonly decorDummy = new THREE.Object3D();
   private readonly tileHiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  private readonly decorationCursor: DecorationCursor = { grass: 0, flower: 0, flowerAlt: 0 };
 
   constructor(private readonly assets: ChunkSharedAssets) {
     this.group = new THREE.Group();
@@ -147,6 +184,36 @@ export class Chunk {
       this.backdropMeshes.push(mesh);
     }
 
+    this.grassDecorInstances = new THREE.InstancedMesh(
+      this.assets.decorGrassGeo,
+      this.assets.decorGrassMat,
+      MAX_GRASS_DECOR_PER_CHUNK,
+    );
+    this.grassDecorInstances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.grassDecorInstances.frustumCulled = false;
+    this.grassDecorInstances.count = 0;
+    this.group.add(this.grassDecorInstances);
+
+    this.flowerDecorInstances = new THREE.InstancedMesh(
+      this.assets.decorFlowerGeo,
+      this.assets.decorFlowerMat,
+      MAX_FLOWER_DECOR_PER_CHUNK,
+    );
+    this.flowerDecorInstances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.flowerDecorInstances.frustumCulled = false;
+    this.flowerDecorInstances.count = 0;
+    this.group.add(this.flowerDecorInstances);
+
+    this.flowerAltDecorInstances = new THREE.InstancedMesh(
+      this.assets.decorFlowerAltGeo,
+      this.assets.decorFlowerAltMat,
+      MAX_FLOWER_DECOR_PER_CHUNK,
+    );
+    this.flowerAltDecorInstances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.flowerAltDecorInstances.frustumCulled = false;
+    this.flowerAltDecorInstances.count = 0;
+    this.group.add(this.flowerAltDecorInstances);
+
     for (let i = 0; i < MAX_OBSTACLES_PER_CHUNK; i++) {
       const slot = this.createObstacleSlot();
       this.obstacleSlots.push(slot);
@@ -155,6 +222,8 @@ export class Chunk {
       Chunk.applyModelsToSlot(slot);
     }
 
+    Chunk.liveChunks.add(this);
+    this.applyDecorationModelOverrides();
     Chunk.ensureModelsRequested();
   }
 
@@ -181,6 +250,13 @@ export class Chunk {
       }
       instanced.instanceMatrix.needsUpdate = true;
     }
+
+    this.grassDecorInstances.count = 0;
+    this.grassDecorInstances.instanceMatrix.needsUpdate = true;
+    this.flowerDecorInstances.count = 0;
+    this.flowerDecorInstances.instanceMatrix.needsUpdate = true;
+    this.flowerAltDecorInstances.count = 0;
+    this.flowerAltDecorInstances.instanceMatrix.needsUpdate = true;
 
     for (const slot of this.obstacleSlots) {
       this.clearObstacleSlot(slot);
@@ -229,6 +305,9 @@ export class Chunk {
     if (!this.data) return;
 
     let obstacleSlotIdx = 0;
+    this.decorationCursor.grass = 0;
+    this.decorationCursor.flower = 0;
+    this.decorationCursor.flowerAlt = 0;
 
     for (let s = 0; s < 4; s++) {
       const surface = s as Surface;
@@ -247,6 +326,7 @@ export class Chunk {
         const localZ = -CL / 2;
         this.placeTile(surface, lateral, localZ);
         instanced.setMatrixAt(t, this.tileDummy.matrix);
+        this.scatterDecorationsOnTile(surface, lateral, localZ, s, t);
 
         if (tile.obstacleType >= 0 && obstacleSlotIdx < this.obstacleSlots.length) {
           const slot = this.obstacleSlots[obstacleSlotIdx++];
@@ -260,6 +340,145 @@ export class Chunk {
     for (let i = obstacleSlotIdx; i < this.obstacleSlots.length; i++) {
       this.clearObstacleSlot(this.obstacleSlots[i]);
     }
+
+    this.grassDecorInstances.count = this.decorationCursor.grass;
+    this.grassDecorInstances.instanceMatrix.needsUpdate = true;
+    this.flowerDecorInstances.count = this.decorationCursor.flower;
+    this.flowerDecorInstances.instanceMatrix.needsUpdate = true;
+    this.flowerAltDecorInstances.count = this.decorationCursor.flowerAlt;
+    this.flowerAltDecorInstances.instanceMatrix.needsUpdate = true;
+  }
+
+  private scatterDecorationsOnTile(
+    surface: Surface,
+    lateral: number,
+    localZ: number,
+    surfaceIdx: number,
+    tileIdx: number,
+  ): void {
+    if (!CONFIG.DECORATION.ENABLED) return;
+
+    for (let i = 0; i < CONFIG.DECORATION.GRASS_PER_TILE; i++) {
+      if (this.decorationCursor.grass >= MAX_GRASS_DECOR_PER_CHUNK) break;
+
+      const slot = i + 1;
+      const lateralJitter = this.decorSignedRange(
+        surfaceIdx,
+        tileIdx,
+        slot,
+        DECOR_SALT_GRASS ^ 0x11af2673,
+        TW * CONFIG.DECORATION.LATERAL_SPREAD_RATIO * 0.5,
+      );
+      const zJitter = this.decorSignedRange(
+        surfaceIdx,
+        tileIdx,
+        slot,
+        DECOR_SALT_GRASS ^ 0x5c9f2f41,
+        CL * CONFIG.DECORATION.DEPTH_SPREAD_RATIO * 0.5,
+      );
+      const scale = THREE.MathUtils.lerp(
+        CONFIG.DECORATION.GRASS_SCALE_MIN,
+        CONFIG.DECORATION.GRASS_SCALE_MAX,
+        this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_GRASS ^ 0x7f4a7c15),
+      );
+      const spin = this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_GRASS ^ 0x2d0f6e39) * Math.PI * 2;
+
+      this.writeDecorationInstance(
+        this.grassDecorInstances,
+        this.decorationCursor.grass,
+        surface,
+        lateral,
+        localZ,
+        lateralJitter,
+        zJitter,
+        scale,
+        spin,
+      );
+      this.decorationCursor.grass++;
+    }
+
+    for (let i = 0; i < CONFIG.DECORATION.FLOWERS_PER_TILE; i++) {
+      const slot = i + 1;
+      const useAlt =
+        this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_FLOWER ^ 0x775b6a05) < CONFIG.DECORATION.FLOWER_ALT_RATIO;
+      const targetMesh = useAlt ? this.flowerAltDecorInstances : this.flowerDecorInstances;
+      const targetLimit = MAX_FLOWER_DECOR_PER_CHUNK;
+      const targetIndex = useAlt ? this.decorationCursor.flowerAlt : this.decorationCursor.flower;
+      if (targetIndex >= targetLimit) continue;
+
+      const lateralJitter = this.decorSignedRange(
+        surfaceIdx,
+        tileIdx,
+        slot,
+        DECOR_SALT_FLOWER ^ 0x40b9f219,
+        TW * CONFIG.DECORATION.LATERAL_SPREAD_RATIO * 0.5,
+      );
+      const zJitter = this.decorSignedRange(
+        surfaceIdx,
+        tileIdx,
+        slot,
+        DECOR_SALT_FLOWER ^ 0x3a1d4ceb,
+        CL * CONFIG.DECORATION.DEPTH_SPREAD_RATIO * 0.5,
+      );
+      const scale = THREE.MathUtils.lerp(
+        CONFIG.DECORATION.FLOWER_SCALE_MIN,
+        CONFIG.DECORATION.FLOWER_SCALE_MAX,
+        this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_FLOWER_ALT ^ 0x16b6ad79),
+      );
+      const spin = this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_FLOWER_ALT ^ 0x0f7e4d2a) * Math.PI * 2;
+
+      this.writeDecorationInstance(
+        targetMesh,
+        targetIndex,
+        surface,
+        lateral,
+        localZ,
+        lateralJitter,
+        zJitter,
+        scale,
+        spin,
+      );
+      if (useAlt) {
+        this.decorationCursor.flowerAlt++;
+      } else {
+        this.decorationCursor.flower++;
+      }
+    }
+  }
+
+  private writeDecorationInstance(
+    mesh: THREE.InstancedMesh,
+    index: number,
+    surface: Surface,
+    baseLateral: number,
+    baseLocalZ: number,
+    lateralJitter: number,
+    zJitter: number,
+    scale: number,
+    spin: number,
+  ): void {
+    this.placeSurfaceObject(
+      this.decorDummy,
+      surface,
+      baseLateral + lateralJitter,
+      baseLocalZ + zJitter,
+      SLAB + CONFIG.DECORATION.INWARD_OFFSET,
+    );
+    // Keep decoration flush to the current surface, spin only around local surface-normal axis.
+    this.decorDummy.rotateY(spin);
+    this.decorDummy.scale.setScalar(scale);
+    this.decorDummy.updateMatrix();
+    mesh.setMatrixAt(index, this.decorDummy.matrix);
+  }
+
+  private decorSignedRange(
+    surfaceIdx: number,
+    tileIdx: number,
+    slotIdx: number,
+    salt: number,
+    span: number,
+  ): number {
+    return (this.decorRand01(surfaceIdx, tileIdx, slotIdx, salt) - 0.5) * span * 2;
   }
 
   private createObstacleSlot(): ObstacleSlot {
@@ -359,6 +578,19 @@ export class Chunk {
 
   private obstacleRand01(obstacleSlotIdx: number, salt: number): number {
     let seed = (this.index + 1) ^ Math.imul(obstacleSlotIdx + 1, 0x9e3779b1) ^ salt;
+    seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+    seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+    seed ^= seed >>> 16;
+    return (seed >>> 0) / 0xffffffff;
+  }
+
+  private decorRand01(surfaceIdx: number, tileIdx: number, slotIdx: number, salt: number): number {
+    let seed =
+      (this.index + 1) ^
+      Math.imul(surfaceIdx + 1, 0x9e3779b1) ^
+      Math.imul(tileIdx + 1, 0x85ebca6b) ^
+      Math.imul(slotIdx + 1, 0xc2b2ae35) ^
+      salt;
     seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
     seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
     seed ^= seed >>> 16;
@@ -476,6 +708,23 @@ export class Chunk {
     }
   }
 
+  private applyDecorationModelOverrides(): void {
+    if (Chunk.grassDecorAsset) {
+      this.grassDecorInstances.geometry = Chunk.grassDecorAsset.geometry;
+      this.grassDecorInstances.material = Chunk.grassDecorAsset.material;
+    }
+
+    if (Chunk.flowerDecorAsset) {
+      this.flowerDecorInstances.geometry = Chunk.flowerDecorAsset.geometry;
+      this.flowerDecorInstances.material = Chunk.flowerDecorAsset.material;
+    }
+
+    if (Chunk.flowerAltDecorAsset) {
+      this.flowerAltDecorInstances.geometry = Chunk.flowerAltDecorAsset.geometry;
+      this.flowerAltDecorInstances.material = Chunk.flowerAltDecorAsset.material;
+    }
+  }
+
   private static ensureModelsRequested(): void {
     if (this.modelsRequested) return;
     this.modelsRequested = true;
@@ -526,6 +775,72 @@ export class Chunk {
         console.warn('[Chunk] Thorn model load failed, using fallback.', err);
       },
     );
+
+    this.loader.load(
+      '/assets/models/low_poly_grass_pack.glb',
+      (gltf) => {
+        const decor = this.extractDecorationAsset(
+          gltf.scene,
+          CONFIG.DECORATION.GRASS_MODEL_HEIGHT,
+          'grass',
+          'merge',
+        );
+        if (!decor) {
+          console.warn('[Chunk] Grass model has no mesh, using fallback.');
+          return;
+        }
+        this.grassDecorAsset = decor;
+        this.syncDecorationModelsToChunks();
+      },
+      undefined,
+      (err) => {
+        console.warn('[Chunk] Grass model load failed, using fallback.', err);
+      },
+    );
+
+    this.loader.load(
+      '/assets/models/flower.glb',
+      (gltf) => {
+        const decor = this.extractDecorationAsset(
+          gltf.scene,
+          CONFIG.DECORATION.FLOWER_MODEL_HEIGHT,
+          'flower',
+          'lowest_mesh',
+        );
+        if (!decor) {
+          console.warn('[Chunk] Flower model has no mesh, using fallback.');
+          return;
+        }
+        this.flowerDecorAsset = decor;
+        this.syncDecorationModelsToChunks();
+      },
+      undefined,
+      (err) => {
+        console.warn('[Chunk] Flower model load failed, using fallback.', err);
+      },
+    );
+
+    this.loader.load(
+      '/assets/models/low_poly_flower.glb',
+      (gltf) => {
+        const decor = this.extractDecorationAsset(
+          gltf.scene,
+          CONFIG.DECORATION.FLOWER_ALT_MODEL_HEIGHT,
+          'flower',
+          'merge',
+        );
+        if (!decor) {
+          console.warn('[Chunk] Alt flower model has no mesh, using fallback.');
+          return;
+        }
+        this.flowerAltDecorAsset = decor;
+        this.syncDecorationModelsToChunks();
+      },
+      undefined,
+      (err) => {
+        console.warn('[Chunk] Alt flower model load failed, using fallback.', err);
+      },
+    );
   }
 
   private static syncModelsToSlots(): void {
@@ -535,6 +850,147 @@ export class Chunk {
       slot.mushroomHitHalfDepth = Math.max(0.1, Chunk.mushroomHitHalfDepth * slot.mushroomScaleMul);
       slot.mushroomHitHeight = Math.max(0.15, Chunk.mushroomHitHeight * slot.mushroomScaleMul);
     }
+  }
+
+  private static syncDecorationModelsToChunks(): void {
+    for (const chunk of this.liveChunks) {
+      chunk.applyDecorationModelOverrides();
+    }
+  }
+
+  private static extractDecorationAsset(
+    root: THREE.Object3D,
+    targetHeight: number,
+    materialKind: DecorationMaterialKind,
+    mode: DecorationExtractMode,
+  ): DecorationModelAsset | null {
+    const meshEntries: Array<{
+      geometry: THREE.BufferGeometry;
+      materials: THREE.Material[];
+      vertexCount: number;
+      groups: Array<{ start: number; count: number; materialIndex: number }>;
+    }> = [];
+
+    root.updateMatrixWorld(true);
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
+      if (!mesh.isMesh) return;
+      if (!(mesh.geometry instanceof THREE.BufferGeometry)) return;
+
+      const geometry = mesh.geometry.clone();
+      geometry.applyMatrix4(mesh.matrixWorld);
+
+      const meshMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const materials = meshMaterials.map((mat) => this.cloneAndNormalizeMaterial(mat, materialKind));
+      const vertexCount = geometry.attributes.position?.count ?? 0;
+      const groups = mesh.geometry.groups.map((group) => ({
+        start: group.start,
+        count: group.count,
+        materialIndex: group.materialIndex ?? 0,
+      }));
+      meshEntries.push({ geometry, materials, vertexCount, groups });
+    });
+
+    if (meshEntries.length === 0) return null;
+
+    if (mode === 'lowest_mesh') {
+      let lightest = meshEntries[0];
+      for (let i = 1; i < meshEntries.length; i++) {
+        if (meshEntries[i].vertexCount < lightest.vertexCount) {
+          lightest = meshEntries[i];
+        }
+      }
+
+      const lightweightGeometry = lightest.geometry;
+      lightweightGeometry.computeBoundingBox();
+      if (!lightweightGeometry.boundingBox) return null;
+
+      const lightweightBounds = lightweightGeometry.boundingBox;
+      const lightweightHeight = Math.max(lightweightBounds.max.y - lightweightBounds.min.y, 0.0001);
+      const centerX = (lightweightBounds.min.x + lightweightBounds.max.x) * 0.5;
+      const centerZ = (lightweightBounds.min.z + lightweightBounds.max.z) * 0.5;
+      lightweightGeometry.translate(-centerX, -lightweightBounds.min.y, -centerZ);
+      const scale = targetHeight / lightweightHeight;
+      lightweightGeometry.scale(scale, scale, scale);
+      lightweightGeometry.computeBoundingSphere();
+
+      return {
+        geometry: lightweightGeometry,
+        material: lightest.materials.length === 1 ? lightest.materials[0] : lightest.materials,
+      };
+    }
+
+    const geometries: THREE.BufferGeometry[] = [];
+    const materials: THREE.Material[] = [];
+    for (const entry of meshEntries) {
+      const materialOffset = materials.length;
+      for (const material of entry.materials) {
+        materials.push(material);
+      }
+
+      const geometry = entry.geometry;
+      geometry.clearGroups();
+      const indexedCount = geometry.getIndex()?.count ?? geometry.attributes.position.count;
+      if (entry.materials.length > 1) {
+        if (entry.groups.length > 0) {
+          for (const group of entry.groups) {
+            geometry.addGroup(group.start, group.count, materialOffset + group.materialIndex);
+          }
+        } else {
+          geometry.addGroup(0, indexedCount, materialOffset);
+        }
+      } else {
+        geometry.addGroup(0, indexedCount, materialOffset);
+      }
+      geometries.push(geometry);
+    }
+
+    const geometry = mergeGeometries(geometries, true);
+    if (!geometry) return null;
+    geometry.computeBoundingBox();
+    if (!geometry.boundingBox) return null;
+
+    const bounds = geometry.boundingBox;
+    const sourceHeight = Math.max(bounds.max.y - bounds.min.y, 0.0001);
+    const centerX = (bounds.min.x + bounds.max.x) * 0.5;
+    const centerZ = (bounds.min.z + bounds.max.z) * 0.5;
+    geometry.translate(-centerX, -bounds.min.y, -centerZ);
+    const scale = targetHeight / sourceHeight;
+    geometry.scale(scale, scale, scale);
+    geometry.computeBoundingSphere();
+
+    return {
+      geometry,
+      material: materials.length === 1 ? materials[0] : materials,
+    };
+  }
+
+  private static cloneAndNormalizeMaterial(
+    material: THREE.Material,
+    kind: DecorationMaterialKind,
+  ): THREE.Material {
+    const cloned = material.clone() as THREE.Material & {
+      color?: THREE.Color;
+      emissive?: THREE.Color;
+      metalness?: number;
+      roughness?: number;
+    };
+
+    if (cloned.emissive instanceof THREE.Color) {
+      cloned.emissive.setRGB(0, 0, 0);
+    }
+    if (typeof cloned.metalness === 'number') cloned.metalness = 0;
+    if (typeof cloned.roughness === 'number') cloned.roughness = 1;
+
+    if (kind === 'flower' && cloned.color instanceof THREE.Color) {
+      const luminance = 0.2126 * cloned.color.r + 0.7152 * cloned.color.g + 0.0722 * cloned.color.b;
+      if (luminance < 0.09) {
+        cloned.color.setHex(0x2f7d32);
+      }
+    }
+
+    cloned.needsUpdate = true;
+    return cloned;
   }
 
   private static applyModelsToSlot(slot: ObstacleSlot): void {
@@ -661,6 +1117,15 @@ export class Chunk {
     const railLineGeo = new THREE.BoxGeometry(1, CONFIG.THORN_RAIL_THICKNESS, CONFIG.THORN_RAIL_THICKNESS);
     const railLineMat = new THREE.MeshLambertMaterial({ color: 0x9aa6b2 });
 
+    const decorGrassGeo = new THREE.ConeGeometry(TW * 0.055, CONFIG.DECORATION.GRASS_MODEL_HEIGHT, 4);
+    const decorGrassMat = new THREE.MeshLambertMaterial({ color: 0x46a758 });
+
+    const decorFlowerGeo = new THREE.ConeGeometry(TW * 0.048, CONFIG.DECORATION.FLOWER_MODEL_HEIGHT, 5);
+    const decorFlowerMat = new THREE.MeshLambertMaterial({ color: 0xf973a4 });
+
+    const decorFlowerAltGeo = new THREE.ConeGeometry(TW * 0.052, CONFIG.DECORATION.FLOWER_ALT_MODEL_HEIGHT, 5);
+    const decorFlowerAltMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+
     return {
       tileGeo,
       tileMats,
@@ -674,6 +1139,12 @@ export class Chunk {
       railPostMat,
       railLineGeo,
       railLineMat,
+      decorGrassGeo,
+      decorGrassMat,
+      decorFlowerGeo,
+      decorFlowerMat,
+      decorFlowerAltGeo,
+      decorFlowerAltMat,
     };
   }
 }
