@@ -20,6 +20,9 @@ export const CONFIG = {
   PLAYER_HALF_X:      0.32,  // player AABB half-extents
   PLAYER_HALF_Y:      0.32,
   PLAYER_HALF_Z:      0.32,
+  PLAYER_MODEL_HEIGHT:   1.05,       // target rabbit height in world units
+  PLAYER_MODEL_OFFSET_Y: 0.32,       // visual lift from logical player center
+  PLAYER_MODEL_YAW:      0,          // model forward-axis correction
 
   // ── Surface transition ─────────────────────────────────────────────────
   SURFACE_TRANSITION_DURATION: 0.22,  // seconds; fast enough to be snappy

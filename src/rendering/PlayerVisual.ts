@@ -1,0 +1,267 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { SurfaceSystem } from '../player/SurfaceSystem';
+import { CONFIG } from '../config';
+import { GamePhase, PlayerState, Surface } from '../types';
+
+type AnimState = 'none' | 'run' | 'air' | 'death' | 'idle';
+const MODEL_URLS = ['/assets/models/rabbit.glb', '/assets/models/low_poly_rabbit.glb'] as const;
+
+export class PlayerVisual {
+  private readonly root = new THREE.Group();
+  private readonly fallbackMesh: THREE.Mesh;
+  private readonly loader = new GLTFLoader();
+  private readonly _quat = new THREE.Quaternion();
+  private readonly _up = new THREE.Vector3(0, 1, 0);
+  private readonly _forward = new THREE.Vector3(0, 0, -1);
+  private readonly _right = new THREE.Vector3(1, 0, 0);
+  private readonly _basis = new THREE.Matrix4();
+
+  private mixer: THREE.AnimationMixer | null = null;
+  private runAction: THREE.AnimationAction | null = null;
+  private idleAction: THREE.AnimationAction | null = null;
+  private deathAction: THREE.AnimationAction | null = null;
+  private animState: AnimState = 'none';
+
+  constructor(private readonly scene: THREE.Scene) {
+    const geo = new THREE.BoxGeometry(
+      CONFIG.PLAYER_HALF_X * 2,
+      CONFIG.PLAYER_HALF_Y * 2,
+      CONFIG.PLAYER_HALF_Z * 2,
+    );
+    const mat = new THREE.MeshLambertMaterial({ color: CONFIG.COLOR.PLAYER });
+    this.fallbackMesh = new THREE.Mesh(geo, mat);
+    this.root.add(this.fallbackMesh);
+    this.scene.add(this.root);
+
+    this.loadRabbit();
+  }
+
+  syncFromState(state: PlayerState): void {
+    this.root.position.set(state.x, state.y, state.z);
+    this.syncRotation(state.surface, state.targetSurface, state.surfaceT);
+  }
+
+  update(dt: number, state: PlayerState, phase: GamePhase): void {
+    this.updateAnimState(state, phase);
+    if (this.mixer) {
+      this.mixer.update(dt);
+    }
+  }
+
+  private syncRotation(surface: Surface, targetSurface: Surface, t: number): void {
+    if (t >= 1) {
+      this._up.copy(SurfaceSystem.camUpForSurface(surface));
+    } else {
+      SurfaceSystem.lerpCamUp(surface, targetSurface, t, this._up);
+    }
+
+    // Build a stable orientation from tunnel-forward and surface-up.
+    // This avoids wall-side flips caused by model-local axis assumptions.
+    this._right.crossVectors(this._up, this._forward).normalize();
+    this._up.normalize();
+    this._basis.makeBasis(this._right, this._up, this._forward);
+    this._quat.setFromRotationMatrix(this._basis);
+    this.root.quaternion.copy(this._quat);
+  }
+
+  private loadRabbit(): void {
+    this.loadRabbitAt(0);
+  }
+
+  private loadRabbitAt(index: number): void {
+    const url = MODEL_URLS[index];
+    if (!url) {
+      console.warn('[PlayerVisual] All rabbit model paths failed. Using fallback mesh.');
+      return;
+    }
+
+    this.loader.load(
+      url,
+      (gltf) => {
+        const clipNames = gltf.animations.map((clip) => clip.name);
+        console.info(`[PlayerVisual] ${url} loaded. Clips: ${clipNames.join(', ')}`);
+
+        const rabbit = gltf.scene;
+        this.fitRabbitScale(rabbit);
+
+        const modelPivot = new THREE.Group();
+        modelPivot.rotation.y = CONFIG.PLAYER_MODEL_YAW;
+        modelPivot.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y;
+        modelPivot.add(rabbit);
+        this.root.add(modelPivot);
+
+        this.root.remove(this.fallbackMesh);
+        this.disposeFallback();
+
+        this.mixer = new THREE.AnimationMixer(rabbit);
+
+        const runClip = this.findClip(gltf.animations, ['run']);
+        const idleClip = this.findClip(gltf.animations, ['idle']);
+        const deathClip = this.findClip(gltf.animations, ['death', 'die']);
+
+        this.runAction = runClip ? this.mixer.clipAction(runClip) : null;
+        if (this.runAction) {
+          this.runAction.setLoop(THREE.LoopRepeat, Infinity);
+          this.runAction.clampWhenFinished = false;
+        }
+
+        this.idleAction = idleClip ? this.mixer.clipAction(idleClip) : null;
+        if (this.idleAction) {
+          this.idleAction.setLoop(THREE.LoopRepeat, Infinity);
+          this.idleAction.clampWhenFinished = false;
+        }
+
+        this.deathAction = deathClip ? this.mixer.clipAction(deathClip) : null;
+        if (this.deathAction) {
+          this.deathAction.setLoop(THREE.LoopOnce, 1);
+          this.deathAction.clampWhenFinished = true;
+        }
+
+        console.info(
+          `[PlayerVisual] Clips found -> run: ${this.runAction !== null}, idle: ${this.idleAction !== null}, death: ${this.deathAction !== null}`,
+        );
+      },
+      undefined,
+      (error) => {
+        console.warn(`[PlayerVisual] ${url} failed to load, trying fallback path if available.`, error);
+        this.loadRabbitAt(index + 1);
+      },
+    );
+  }
+
+  private fitRabbitScale(rabbit: THREE.Object3D): void {
+    const bounds = new THREE.Box3().setFromObject(rabbit);
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+
+    if (size.y > 0.0001) {
+      const scale = CONFIG.PLAYER_MODEL_HEIGHT / size.y;
+      rabbit.scale.setScalar(scale);
+      bounds.setFromObject(rabbit);
+    }
+
+    rabbit.position.y -= bounds.min.y;
+  }
+
+  private findClip(clips: THREE.AnimationClip[], keys: string[]): THREE.AnimationClip | null {
+    const loweredKeys = keys.map((key) => key.toLowerCase());
+    for (const clip of clips) {
+      const name = clip.name.toLowerCase();
+      if (loweredKeys.some((key) => name === key || name.includes(key))) {
+        return clip;
+      }
+    }
+    return null;
+  }
+
+  private updateAnimState(state: PlayerState, phase: GamePhase): void {
+    if (!this.mixer) return;
+
+    if (!state.isAlive || phase === GamePhase.DEAD) {
+      this.playDeath();
+      return;
+    }
+
+    if (phase !== GamePhase.PLAYING) {
+      this.playIdle();
+      return;
+    }
+
+    if (!state.isGrounded) {
+      this.freezeRun();
+      return;
+    }
+
+    this.playRun();
+  }
+
+  private playRun(): void {
+    if (!this.runAction) {
+      this.playIdle();
+      return;
+    }
+
+    if (this.animState === 'air') {
+      this.runAction.paused = false;
+      this.animState = 'run';
+      return;
+    }
+
+    if (this.animState === 'run') return;
+
+    this.fadeOutOthers(this.runAction);
+    this.runAction.reset();
+    this.runAction.paused = false;
+    this.runAction.fadeIn(0.1).play();
+    this.animState = 'run';
+  }
+
+  private freezeRun(): void {
+    if (!this.runAction) return;
+
+    if (this.animState !== 'run' && this.animState !== 'air') {
+      this.fadeOutOthers(this.runAction);
+      this.runAction.reset();
+      this.runAction.paused = false;
+      this.runAction.fadeIn(0.08).play();
+    }
+
+    this.runAction.paused = true;
+    this.animState = 'air';
+  }
+
+  private playDeath(): void {
+    if (this.animState === 'death') return;
+
+    if (!this.deathAction) {
+      if (this.runAction) this.runAction.paused = true;
+      if (this.idleAction) this.idleAction.paused = true;
+      this.animState = 'death';
+      return;
+    }
+
+    this.fadeOutOthers(this.deathAction);
+    this.deathAction.reset();
+    this.deathAction.paused = false;
+    this.deathAction.setLoop(THREE.LoopOnce, 1);
+    this.deathAction.clampWhenFinished = true;
+    this.deathAction.fadeIn(0.08).play();
+    this.animState = 'death';
+  }
+
+  private playIdle(): void {
+    if (!this.idleAction) {
+      if (this.runAction) this.runAction.paused = true;
+      this.animState = 'idle';
+      return;
+    }
+
+    if (this.animState === 'idle') return;
+
+    this.fadeOutOthers(this.idleAction);
+    this.idleAction.reset();
+    this.idleAction.paused = false;
+    this.idleAction.fadeIn(0.1).play();
+    this.animState = 'idle';
+  }
+
+  private fadeOutOthers(active: THREE.AnimationAction): void {
+    const actions = [this.runAction, this.idleAction, this.deathAction];
+    for (const action of actions) {
+      if (!action || action === active) continue;
+      action.paused = false;
+      action.fadeOut(0.08);
+    }
+  }
+
+  private disposeFallback(): void {
+    this.fallbackMesh.geometry.dispose();
+    const material = this.fallbackMesh.material;
+    if (Array.isArray(material)) {
+      for (const mat of material) mat.dispose();
+    } else {
+      material.dispose();
+    }
+  }
+}
