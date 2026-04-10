@@ -52,6 +52,8 @@ export interface PlayerState {
 
   // Surface state — edge-crossing is instant, no transition animation on player side
   surface:       Surface;
+  targetSurface: Surface;  // destination while transitioning
+  surfaceT:      number;   // 0..1 transition progress
   lateralOffset: number;   // position along surface's lateral axis [-W..+W]
 
   // Movement state
@@ -70,7 +72,5 @@ export interface InputFrame {
   moveLeft:     boolean;
   moveRight:    boolean;
   jump:         boolean;
-  shiftLeft:    boolean;   // shift surface CCW (Q)
-  shiftRight:   boolean;   // shift surface CW (E)
   restart:      boolean;   // R key
 }

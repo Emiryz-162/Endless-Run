@@ -43,7 +43,7 @@ export const CONFIG = {
 
     LATERAL_RATIO:     0.65,  // lateral speed = forward speed × ratio
 
-    JUMP_STRENGTH:     11,    // constant (not difficulty-scaled in prototype)
+    JUMP_STRENGTH:     13.8,  // constant (not difficulty-scaled in prototype)
 
     OBS_CHANCE_MIN:    0.08,
     OBS_CHANCE_MAX:    0.52,

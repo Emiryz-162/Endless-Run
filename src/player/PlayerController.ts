@@ -41,7 +41,7 @@ export class PlayerController {
     this.advanceForward(dt, difficulty);
     this.handleLateral(dt, input, difficulty);
     this.handleJump(dt, input, difficulty);
-    this.handleSurfaceShift(dt, input);
+    this.handleEdgeSurfaceTransition();
     this.applyGravity(dt, difficulty);
     this._state = this.buildState();  // build state before collision so checks use current position
     this.resolveCollisions(chunks);
@@ -72,13 +72,12 @@ export class PlayerController {
 
   private handleLateral(dt: number, input: InputFrame, difficulty: DifficultyParams): void {
     const speed = difficulty.lateralSpeed * dt;
-    if (input.moveLeft)  this.lateralOffset -= speed;
-    if (input.moveRight) this.lateralOffset += speed;
+    let delta = 0;
+    if (input.moveLeft)  delta -= speed;
+    if (input.moveRight) delta += speed;
+    if (delta === 0) return;
 
-    // Clamp to surface bounds — player cannot walk off the surface edge
-    // (surface edge triggers shift, not here — just clamp)
-    const W = CONFIG.TUNNEL_HALF_WIDTH;
-    this.lateralOffset = Math.max(-W + 0.4, Math.min(W - 0.4, this.lateralOffset));
+    this.lateralOffset += delta;
   }
 
   private handleJump(dt: number, input: InputFrame, difficulty: DifficultyParams): void {
@@ -91,22 +90,43 @@ export class PlayerController {
     }
   }
 
-  private handleSurfaceShift(dt: number, input: InputFrame): void {
-    void dt;
-    // Surface shift only allowed while grounded (jump mid-shift is complex + disorienting)
-    if (!this.isGrounded) return;
+  private handleEdgeSurfaceTransition(): void {
     if (this.surfaceT < 1) return;  // already transitioning
 
-    if (input.shiftLeft) {
-      this.beginShift(SurfaceSystem.shift(this.surface, -1));
-    } else if (input.shiftRight) {
-      this.beginShift(SurfaceSystem.shift(this.surface, 1));
+    const W = CONFIG.TUNNEL_HALF_WIDTH;
+
+    if (this.lateralOffset >= W) {
+      this.beginShift(SurfaceSystem.shift(this.surface, 1), 1);
+      return;
+    }
+
+    if (this.lateralOffset <= -W) {
+      this.beginShift(SurfaceSystem.shift(this.surface, -1), -1);
     }
   }
 
-  private beginShift(newSurface: Surface): void {
+  private beginShift(newSurface: Surface, direction: 1 | -1): void {
+    const W = CONFIG.TUNNEL_HALF_WIDTH;
+
+    let newLateral: number;
+    let newHeight: number;
+
+    if (direction === 1) {
+      newLateral = -W + this.height;
+      newHeight  = W - this.lateralOffset;
+    } else {
+      newLateral = W - this.height;
+      newHeight  = W + this.lateralOffset;
+    }
+
     this.targetSurface = newSurface;
     this.surfaceT      = 0;
+    this.lateralOffset = newLateral;
+    this.height        = Math.max(0, newHeight);
+    if (this.height === 0 && this.jumpVelocity < 0) {
+      this.jumpVelocity = 0;
+      this.isGrounded   = true;
+    }
     // ANIM HOOK: onSurfaceShiftBegin(this.surface, newSurface)
   }
 
@@ -136,9 +156,6 @@ export class PlayerController {
     if (this.surfaceT >= 1) {
       this.surfaceT = 1;
       this.surface  = this.targetSurface;
-      // lateralOffset resets to 0 on surface transition (player lands center)
-      // This gives a clean "snapped in" feel consistent with Run 3
-      this.lateralOffset = 0;
       // ANIM HOOK: onSurfaceShiftComplete(this.surface)
     }
   }
@@ -185,10 +202,8 @@ export class PlayerController {
     const playerZ = -this.distanceTraveled;  // moves in -Z direction
 
     if (this.surfaceT < 1) {
-      // During transition: lerp between two surface positions
-      const fromPos = SurfaceSystem.worldPosition(this.surface, this.lateralOffset, this.height, playerZ, new THREE.Vector3());
-      const toPos   = SurfaceSystem.worldPosition(this.targetSurface, 0, this.height, playerZ, new THREE.Vector3());
-      this._worldPos.lerpVectors(fromPos, toPos, this.surfaceT);
+      // Position follows the target surface mapping immediately so no forced reroute.
+      SurfaceSystem.worldPosition(this.targetSurface, this.lateralOffset, this.height, playerZ, this._worldPos);
     } else {
       SurfaceSystem.worldPosition(this.surface, this.lateralOffset, this.height, playerZ, this._worldPos);
     }
@@ -209,7 +224,7 @@ export class PlayerController {
     };
   }
 
-  // Called each frame AFTER handleSurfaceShift to advance transition
+  // Called each frame AFTER edge transition detection to advance transition
   // Exposed so Game can call it in the correct tick order
   advanceTransition(dt: number): void {
     this.updateTransition(dt);

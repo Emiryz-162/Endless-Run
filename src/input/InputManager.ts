@@ -13,8 +13,6 @@ export class InputManager {
   private touchJump:   boolean = false;
   private touchLeft:   boolean = false;
   private touchRight:  boolean = false;
-  private touchShiftL: boolean = false;
-  private touchShiftR: boolean = false;
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -36,8 +34,6 @@ export class InputManager {
       moveLeft:   this.keys.has('ArrowLeft')  || this.keys.has('KeyA') || this.touchLeft,
       moveRight:  this.keys.has('ArrowRight') || this.keys.has('KeyD') || this.touchRight,
       jump:       this.keys.has('Space') || this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.touchJump,
-      shiftLeft:  this.keys.has('KeyQ') || this.touchShiftL,
-      shiftRight: this.keys.has('KeyE') || this.touchShiftR,
       restart:    this.keys.has('KeyR'),
     };
   }
@@ -45,9 +41,9 @@ export class InputManager {
   // Clears one-frame inputs (e.g., jump should not fire every frame if held)
   // Called by Game after consuming the frame.
   clearOneShot(): void {
-    this.touchJump   = false;
-    this.touchShiftL = false;
-    this.touchShiftR = false;
+    this.touchJump  = false;
+    this.touchLeft  = false;
+    this.touchRight = false;
   }
 
   // ─── Touch Stubs ────────────────────────────────────────────────────────
@@ -80,10 +76,9 @@ export class InputManager {
         // Tap = jump
         this.touchJump = true;
       } else if (adx > ady) {
-        // Horizontal swipe = move (held during swipe for lateral movement)
-        // For now, treat as one-shot shift
-        if (dx < 0) this.touchShiftL = true;
-        else         this.touchShiftR = true;
+        // Horizontal swipe = one-shot lateral move intent
+        if (dx < 0) this.touchLeft = true;
+        else         this.touchRight = true;
       } else {
         // Vertical swipe — reserved
       }
