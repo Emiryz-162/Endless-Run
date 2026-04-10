@@ -29,10 +29,10 @@ export const THEME = {
 
   rabbitFallback: PALETTE.sunnyYellow,
 
-  backdropFloor: PALETTE.tunnelDeepBlue,
-  backdropRight: PALETTE.shadowPlum,
-  backdropCeiling: PALETTE.softSlate,
-  backdropLeft: PALETTE.darkCocoa,
+  backdropFloor: PALETTE.midnightNavy,
+  backdropRight: PALETTE.midnightNavy,
+  backdropCeiling: PALETTE.midnightNavy,
+  backdropLeft: PALETTE.midnightNavy,
 
   uiPrimary: PALETTE.skyPopBlue,
   uiText: PALETTE.creamWhite,
