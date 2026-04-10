@@ -17,6 +17,11 @@ interface DepletionPlan {
   forcedShift: Surface | -1;
 }
 
+interface ComfortRoutePlan {
+  primary: Surface;
+  walkable: Surface[];
+}
+
 function seededRandom(seed: number): () => number {
   let s = seed ^ 0xdeadbeef;
   return () => {
@@ -46,6 +51,8 @@ export class ChunkManager {
   private lowFloorSupportStreak = 0;
   private rotationChunksRemaining = 0;
   private rotationCursorSurface: Surface = Surface.FLOOR;
+  private comfortPrimarySurface: Surface = Surface.FLOOR;
+  private comfortPrimaryStreak = 0;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -130,6 +137,8 @@ export class ChunkManager {
     this.lowFloorSupportStreak = 0;
     this.rotationChunksRemaining = 0;
     this.rotationCursorSurface = Surface.FLOOR;
+    this.comfortPrimarySurface = Surface.FLOOR;
+    this.comfortPrimaryStreak = 0;
     this.spawnInitialChunks();
   }
 
@@ -205,16 +214,9 @@ export class ChunkManager {
 
     if (index < CONFIG.GENERATION.SAFE_START_CHUNKS) {
       const surfaces = this.createSolidSurfaces();
-      this.applyBreatherGaps(surfaces, difficulty, rng);
-      this.applyObstacleLayout(surfaces, difficulty, rng, {
-        mode: 'none',
-        emptied: [],
-        survivors: [Surface.FLOOR, Surface.RIGHT, Surface.CEILING, Surface.LEFT],
-        forcedShift: -1,
-      });
       return {
         index,
-        pattern: 'SAFE_BREATHER',
+        pattern: 'SAFE_SOLID',
         forceShiftToSurface: -1,
         surfaces,
       };
@@ -225,25 +227,31 @@ export class ChunkManager {
     const layoutKind = this.chooseLayoutKind(difficulty.level, rng, mustSupportFloor);
 
     let primarySurface: Surface = Surface.FLOOR;
-    let forceShiftToSurface: Surface | -1 = -1;
-
     if (layoutKind === 'single') {
       const result = this.applySingleRouteLayout(surfaces, difficulty, rng, mustSupportFloor);
       primarySurface = result.primary;
-      forceShiftToSurface = result.forceShift;
+      void result.forceShift;
     } else if (layoutKind === 'dual') {
       const result = this.applyDualRouteLayout(surfaces, difficulty, rng, mustSupportFloor);
       primarySurface = result.primary;
-      forceShiftToSurface = result.forceShift;
+      void result.forceShift;
     } else {
       this.applyBreatherGaps(surfaces, difficulty, rng);
       primarySurface = this.pickPrimarySurface(rng, mustSupportFloor);
-      forceShiftToSurface = -1;
     }
 
     const depletion = this.applySurfaceDepletion(surfaces, difficulty, rng, primarySurface);
 
-    this.applyObstacleLayout(surfaces, difficulty, rng, depletion);
+    const comfort = this.enforceComfortRoutes(surfaces, difficulty, rng);
+    const obstaclePlan: DepletionPlan = {
+      mode: depletion.mode,
+      emptied: this.getAllSurfaces().filter((surface) => !comfort.walkable.includes(surface)),
+      survivors: [...comfort.walkable],
+      forcedShift: comfort.primary,
+    };
+
+    this.applyObstacleLayout(surfaces, difficulty, rng, obstaclePlan);
+    this.clearObstaclesOnSurface(surfaces, comfort.primary);
     this.ensureAtLeastOneGap(surfaces, rng);
 
     this.lastPrimarySurface = primarySurface;
@@ -259,10 +267,99 @@ export class ChunkManager {
     const patternHint = this.library.getPattern(difficulty.level, rng());
     return {
       index,
-      pattern: `${layoutKind.toUpperCase()}_${depletion.mode.toUpperCase()}_${patternHint.name}`,
-      forceShiftToSurface: depletion.forcedShift !== -1 ? depletion.forcedShift : forceShiftToSurface,
+      pattern: `${layoutKind.toUpperCase()}_${depletion.mode.toUpperCase()}_COMFORT_${patternHint.name}`,
+      forceShiftToSurface: comfort.primary,
       surfaces,
     };
+  }
+
+  private enforceComfortRoutes(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    difficulty: DifficultyParams,
+    rng: () => number,
+  ): ComfortRoutePlan {
+    const G = CONFIG.GENERATION;
+    const shiftChance = lerp(G.COMFORT_SHIFT_CHANCE_MIN, G.COMFORT_SHIFT_CHANCE_MAX, difficulty.level);
+    const mustShift = this.comfortPrimaryStreak >= G.COMFORT_MAX_PRIMARY_STREAK;
+    let primary = this.comfortPrimarySurface;
+
+    if (mustShift || rng() < shiftChance) {
+      primary = this.pickShiftedSurface(primary, rng);
+      this.comfortPrimaryStreak = 1;
+    } else {
+      this.comfortPrimaryStreak++;
+    }
+
+    this.comfortPrimarySurface = primary;
+
+    const supportDir: 1 | -1 = rng() < 0.5 ? 1 : -1;
+    const supportA = shiftSurface(primary, supportDir);
+    const oppositeDir: 1 | -1 = supportDir === 1 ? -1 : 1;
+    const supportB = shiftSurface(primary, oppositeDir);
+    const secondSupportChance = lerp(
+      G.COMFORT_SECOND_SUPPORT_CHANCE_MIN,
+      G.COMFORT_SECOND_SUPPORT_CHANCE_MAX,
+      difficulty.level,
+    );
+
+    const walkable: Surface[] = [primary, supportA];
+    if (rng() < secondSupportChance) {
+      walkable.push(supportB);
+    }
+
+    const primaryGapChance = lerp(G.COMFORT_PRIMARY_GAP_MIN, G.COMFORT_PRIMARY_GAP_MAX, difficulty.level);
+    this.setSurfaceWalkable(surfaces[primary], primaryGapChance, G.COMFORT_PRIMARY_MIN_SOLID, rng);
+
+    for (const support of walkable) {
+      if (support === primary) continue;
+      const supportGapChance = lerp(G.COMFORT_SUPPORT_GAP_MIN, G.COMFORT_SUPPORT_GAP_MAX, difficulty.level);
+      this.setSurfaceWalkable(surfaces[support], supportGapChance, G.COMFORT_SUPPORT_MIN_SOLID, rng);
+    }
+
+    const offRouteGapChance = lerp(G.COMFORT_OFF_ROUTE_GAP_MIN, G.COMFORT_OFF_ROUTE_GAP_MAX, difficulty.level);
+    for (const surface of this.getAllSurfaces()) {
+      if (walkable.includes(surface)) continue;
+      this.applyAggressiveGaps(surfaces[surface], offRouteGapChance, rng);
+    }
+
+    return { primary, walkable };
+  }
+
+  private pickShiftedSurface(current: Surface, rng: () => number): Surface {
+    const dir: 1 | -1 = rng() < 0.5 ? 1 : -1;
+    const adjacent = shiftSurface(current, dir);
+    if (rng() < 0.78) return adjacent;
+
+    const all = this.getAllSurfaces().filter((surface) => surface !== current);
+    return all[this.randomInt(0, all.length - 1, rng)];
+  }
+
+  private setSurfaceWalkable(surface: TileData[], gapChance: number, minSolid: number, rng: () => number): void {
+    for (const tile of surface) {
+      tile.hasTile = true;
+      tile.obstacleType = -1;
+    }
+    this.applyRandomGaps(surface, gapChance, rng);
+    this.ensureSolidCount(surface, minSolid, rng);
+  }
+
+  private applyAggressiveGaps(surface: TileData[], gapChance: number, rng: () => number): void {
+    for (const tile of surface) {
+      if (tile.hasTile && rng() < gapChance) {
+        tile.hasTile = false;
+        tile.obstacleType = -1;
+      }
+    }
+  }
+
+  private clearObstaclesOnSurface(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    surface: Surface,
+  ): void {
+    for (const tile of surfaces[surface]) {
+      if (!tile.hasTile) continue;
+      tile.obstacleType = -1;
+    }
   }
 
   private chooseLayoutKind(level: number, rng: () => number, mustSupportFloor: boolean): LayoutKind {
