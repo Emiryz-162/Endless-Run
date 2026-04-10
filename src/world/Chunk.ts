@@ -638,7 +638,7 @@ export class Chunk {
   }
 
   static createSharedAssets(): ChunkSharedAssets {
-    const tileGeo = new THREE.BoxGeometry(TW - 0.08, SLAB, CL - 0.05);
+    const tileGeo = new THREE.BoxGeometry(TW, SLAB, CL);
     const tileMats = TILE_COLORS.map((color) => new THREE.MeshLambertMaterial({ color }));
 
     const backdropGeo = new THREE.PlaneGeometry(W * 2, CL);
