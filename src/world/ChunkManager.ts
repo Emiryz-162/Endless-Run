@@ -65,9 +65,14 @@ export class ChunkManager {
     const chunk = this.getChunkAt(worldZ);
     if (!chunk || !chunk.data) return null;
 
+    const W = CONFIG.TUNNEL_HALF_WIDTH;
+    // Out of tunnel playable bounds => no support tile.
+    if (lateralOffset < -W || lateralOffset > W) {
+      return null;
+    }
+
     const localZ  = chunk.worldZ - worldZ;            // 0..CHUNK_LENGTH
     const tileIdx = Math.floor((localZ / CONFIG.CHUNK_LENGTH) * N);
-    const W = CONFIG.TUNNEL_HALF_WIDTH;
     const lateralNorm = (lateralOffset + W) / (W * 2);  // 0..1
     const lateralIdx  = Math.max(0, Math.min(N - 1, Math.floor(lateralNorm * N)));
 
@@ -191,18 +196,11 @@ export class ChunkManager {
           return { hasTile: false, obstacleType: -1 };
         }
 
-        // Keep authored obstacles from pattern definitions.
-        if (tile.obstacleType >= 0) {
-          return { hasTile: true, obstacleType: tile.obstacleType };
+        if (!CONFIG.ENABLE_OBSTACLES) {
+          return { hasTile: true, obstacleType: -1 };
         }
 
-        // Add a light amount of procedural obstacles as difficulty rises.
-        const proceduralObstacleChance = difficulty.obstacleChance * 0.35;
-        if (rng() < proceduralObstacleChance) {
-          return { hasTile: true, obstacleType: 0 };
-        }
-
-        return { hasTile: true, obstacleType: -1 };
+        return { hasTile: true, obstacleType: tile.obstacleType };
       })
     ) as [TileData[], TileData[], TileData[], TileData[]];
 

@@ -152,10 +152,14 @@ export class PlayerController {
   private updateSupportState(input: InputFrame, chunks: ChunkManager): void {
     if (this.isGrounded && this.supportSurface !== null) {
       const surface = this.supportSurface;
-      let lateral = SurfaceSystem.lateralFromWorld(surface, this.position.x, this.position.y);
-      lateral = SurfaceSystem.clampLateral(lateral, CONFIG.PLAYER_COLLIDER_RADIUS);
+      const lateralRaw = SurfaceSystem.lateralFromWorld(surface, this.position.x, this.position.y);
 
-      const hasSupport = this.collision.hasSolidTile(chunks, this.position.z, surface, lateral);
+      // Try edge transition first; if destination is invalid we continue to support test.
+      if (this.tryEdgeSwitch(input, chunks, lateralRaw)) {
+        return;
+      }
+
+      const hasSupport = this.collision.hasSolidTile(chunks, this.position.z, surface, lateralRaw);
       const supportDistance = SurfaceSystem.distanceToSurface(surface, this.position.x, this.position.y);
       const isTooFarFromSurface = supportDistance > CONFIG.PLAYER_COLLIDER_RADIUS + CONFIG.GROUND_SNAP_DISTANCE;
 
@@ -163,10 +167,9 @@ export class PlayerController {
         this.isGrounded = false;
         this.supportSurface = null;
       } else {
-        this.placeOnSurface(surface, lateral);
+        this.alignToSurface(surface);
         this.gravitySurface = surface;
         this.velocity.set(0, 0, 0);
-        this.tryEdgeSwitch(input, chunks, lateral);
       }
     }
 
@@ -182,7 +185,7 @@ export class PlayerController {
       );
 
       if (landed) {
-        this.landOnSurface(this.landingContact.surface, this.landingContact.lateral);
+        this.landOnSurface(this.landingContact.surface);
       }
     }
   }
@@ -221,20 +224,18 @@ export class PlayerController {
       return false;
     }
 
-    this.landOnSurface(targetSurface, targetLateral);
+    this.landOnSurface(targetSurface);
     return true;
   }
 
-  private landOnSurface(surface: Surface, lateral: number): void {
+  private landOnSurface(surface: Surface): void {
     const previous = this.gravitySurface;
 
     this.supportSurface = surface;
     this.gravitySurface = surface;
     this.isGrounded = true;
     this.velocity.set(0, 0, 0);
-
-    const clamped = SurfaceSystem.clampLateral(lateral, CONFIG.PLAYER_COLLIDER_RADIUS);
-    this.placeOnSurface(surface, clamped);
+    this.alignToSurface(surface);
 
     if (previous !== surface) {
       this.transitionFrom = previous;
@@ -243,14 +244,12 @@ export class PlayerController {
     }
   }
 
-  private placeOnSurface(surface: Surface, lateral: number): void {
-    SurfaceSystem.worldPosition(
-      surface,
-      lateral,
-      CONFIG.PLAYER_COLLIDER_RADIUS,
-      this.position.z,
-      this.position,
-    );
+  private alignToSurface(surface: Surface): void {
+    const distance = SurfaceSystem.distanceToSurface(surface, this.position.x, this.position.y);
+    const correction = CONFIG.PLAYER_COLLIDER_RADIUS - distance;
+    const normal = SurfaceSystem.inwardNormal(surface);
+    this.position.x += normal.x * correction;
+    this.position.y += normal.y * correction;
   }
 
   private checkObstacleHit(chunks: ChunkManager): void {

@@ -11,6 +11,7 @@ export const CONFIG = {
   // Pool / chunk management
   CHUNK_POOL_SIZE: 14,
   OBSTACLE_POOL_SIZE: 80,
+  ENABLE_OBSTACLES: false,
   CHUNKS_AHEAD: 8,
   CHUNKS_BEHIND: 3,
 

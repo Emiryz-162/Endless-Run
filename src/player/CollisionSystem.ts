@@ -87,6 +87,7 @@ export class CollisionSystem {
     lateral: number,
     heightAboveSurface: number,
   ): boolean {
+    if (!CONFIG.ENABLE_OBSTACLES) return false;
     const tile = chunks.getTileAt(z, surface, lateral);
     if (!tile || !tile.hasTile || tile.obstacleType < 0) return false;
     return heightAboveSurface <= CONFIG.OBSTACLE_CLEARANCE_HEIGHT;
