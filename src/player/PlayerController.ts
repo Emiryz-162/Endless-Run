@@ -16,6 +16,7 @@ export class PlayerController {
   private isGrounded = true;
   private isAlive = true;
   private fallMode: 'none' | 'jump' | 'gap' = 'none';
+  private gapFallCommitted = false;
   private distanceTraveled = 0;
 
   private readonly position = new THREE.Vector3();
@@ -49,14 +50,17 @@ export class PlayerController {
     this.tryJump(input, difficulty);
     this.previousPosition.copy(this.position);
     this.integratePhysics(dt);
+    this.updateGapFallCommit();
 
-    this.collision.resolveSolidPenetration(
-      chunks,
-      this.position,
-      this.velocity,
-      this.position.z,
-      CONFIG.PLAYER_COLLIDER_RADIUS,
-    );
+    if (!this.gapFallCommitted) {
+      this.collision.resolveSolidPenetration(
+        chunks,
+        this.position,
+        this.velocity,
+        this.position.z,
+        CONFIG.PLAYER_COLLIDER_RADIUS,
+      );
+    }
 
     this.updateSupportState(input, chunks);
     this.checkObstacleHit(chunks);
@@ -82,6 +86,7 @@ export class PlayerController {
     this.isGrounded = true;
     this.isAlive = true;
     this.fallMode = 'none';
+    this.gapFallCommitted = false;
     this.distanceTraveled = 0;
 
     this.velocity.set(0, 0, 0);
@@ -136,6 +141,7 @@ export class PlayerController {
     this.isGrounded = false;
     this.supportSurface = null;
     this.fallMode = 'jump';
+    this.gapFallCommitted = false;
 
     this.velocity.x = normal.x * difficulty.jumpStrength;
     this.velocity.y = normal.y * difficulty.jumpStrength;
@@ -179,6 +185,7 @@ export class PlayerController {
         this.isGrounded = false;
         this.supportSurface = null;
         this.fallMode = 'gap';
+        this.gapFallCommitted = false;
       } else {
         this.alignToSurface(surface);
         this.gravitySurface = surface;
@@ -187,6 +194,10 @@ export class PlayerController {
     }
 
     if (!this.isGrounded) {
+      if (this.gapFallCommitted) {
+        return;
+      }
+
       const relativeHeight = this.heightRelativeToSurface(this.gravitySurface);
       const landingLocked =
         this.fallMode === 'gap' &&
@@ -260,6 +271,7 @@ export class PlayerController {
     this.gravitySurface = surface;
     this.isGrounded = true;
     this.fallMode = 'none';
+    this.gapFallCommitted = false;
     this.velocity.set(0, 0, 0);
     this.alignToSurface(surface);
 
@@ -282,6 +294,19 @@ export class PlayerController {
     return SurfaceSystem.distanceToSurface(surface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS;
   }
 
+  private updateGapFallCommit(): void {
+    if (this.fallMode !== 'gap' || this.gapFallCommitted) return;
+
+    const insideLimit = CONFIG.TUNNEL_HALF_WIDTH - CONFIG.PLAYER_COLLIDER_RADIUS;
+    const radial = Math.max(Math.abs(this.position.x), Math.abs(this.position.y));
+    const outsideDepth = radial - insideLimit;
+    if (outsideDepth < CONFIG.GAP_FALL_COMMIT_OUTSIDE_DEPTH) return;
+
+    this.gapFallCommitted = true;
+    this.isGrounded = false;
+    this.supportSurface = null;
+  }
+
   private checkObstacleHit(chunks: ChunkManager): void {
     const obstacleSurface = this.supportSurface ?? this.gravitySurface;
     const lateral = SurfaceSystem.lateralFromWorld(obstacleSurface, this.position.x, this.position.y);
@@ -300,6 +325,7 @@ export class PlayerController {
     this.isGrounded = false;
     this.supportSurface = null;
     this.fallMode = 'none';
+    this.gapFallCommitted = false;
   }
 
   private buildState(): PlayerState {
