@@ -18,6 +18,7 @@ export class PlayerController {
   private fallMode: 'none' | 'jump' | 'gap' = 'none';
   private gapFallCommitted = false;
   private distanceTraveled = 0;
+  private landingJumpLock = 0;
 
   private readonly position = new THREE.Vector3();
   private readonly previousPosition = new THREE.Vector3();
@@ -46,6 +47,7 @@ export class PlayerController {
     if (!this.isAlive) return;
 
     this.advanceForward(dt, difficulty);
+    this.updateLandingJumpLock(dt);
     this.applyLateralControl(dt, input, difficulty);
     this.tryJump(input, difficulty);
     this.previousPosition.copy(this.position);
@@ -88,6 +90,7 @@ export class PlayerController {
     this.fallMode = 'none';
     this.gapFallCommitted = false;
     this.distanceTraveled = 0;
+    this.landingJumpLock = 0;
 
     this.velocity.set(0, 0, 0);
     SurfaceSystem.worldPosition(
@@ -135,6 +138,7 @@ export class PlayerController {
 
   private tryJump(input: InputFrame, difficulty: DifficultyParams): void {
     if (!input.jump || !this.isGrounded || this.supportSurface === null) return;
+    if (this.landingJumpLock > 0) return;
 
     const normal = SurfaceSystem.inwardNormal(this.supportSurface);
 
@@ -265,6 +269,7 @@ export class PlayerController {
   }
 
   private landOnSurface(surface: Surface): void {
+    const wasGrounded = this.isGrounded;
     const previous = this.gravitySurface;
 
     this.supportSurface = surface;
@@ -274,6 +279,9 @@ export class PlayerController {
     this.gapFallCommitted = false;
     this.velocity.set(0, 0, 0);
     this.alignToSurface(surface);
+    if (!wasGrounded) {
+      this.landingJumpLock = CONFIG.LANDING_JUMP_LOCK_SECONDS;
+    }
 
     if (previous !== surface) {
       this.transitionFrom = previous;
@@ -326,6 +334,11 @@ export class PlayerController {
     this.supportSurface = null;
     this.fallMode = 'none';
     this.gapFallCommitted = false;
+  }
+
+  private updateLandingJumpLock(dt: number): void {
+    if (this.landingJumpLock <= 0) return;
+    this.landingJumpLock = Math.max(0, this.landingJumpLock - dt);
   }
 
   private buildState(): PlayerState {

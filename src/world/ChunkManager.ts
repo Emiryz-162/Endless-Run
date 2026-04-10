@@ -7,6 +7,16 @@ import { CONFIG } from '../config';
 
 const N = CONFIG.TILES_PER_CHUNK;
 
+type LayoutKind = 'single' | 'dual' | 'breather';
+type DepletionMode = 'none' | 'floor_empty' | 'multi_empty' | 'rotation';
+
+interface DepletionPlan {
+  mode: DepletionMode;
+  emptied: Surface[];
+  survivors: Surface[];
+  forcedShift: Surface | -1;
+}
+
 function seededRandom(seed: number): () => number {
   let s = seed ^ 0xdeadbeef;
   return () => {
@@ -17,11 +27,25 @@ function seededRandom(seed: number): () => number {
   };
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function shiftSurface(surface: Surface, direction: 1 | -1): Surface {
+  return ((surface + direction + 4) % 4) as Surface;
+}
+
 export class ChunkManager {
   private readonly pool: ObjectPool<Chunk>;
   private readonly active: Chunk[] = [];
   private nextIndex = 0;
   private elapsedTime = 0;
+  private runSeed: number = (Math.random() * 0xffffffff) >>> 0;
+  private lastPrimarySurface: Surface = Surface.FLOOR;
+  private lastLayoutKind: LayoutKind = 'dual';
+  private lowFloorSupportStreak = 0;
+  private rotationChunksRemaining = 0;
+  private rotationCursorSurface: Surface = Surface.FLOOR;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -100,6 +124,12 @@ export class ChunkManager {
     this.pool.releaseAll();
     this.nextIndex = 0;
     this.elapsedTime = 0;
+    this.runSeed = (Math.random() * 0xffffffff) >>> 0;
+    this.lastPrimarySurface = Surface.FLOOR;
+    this.lastLayoutKind = 'dual';
+    this.lowFloorSupportStreak = 0;
+    this.rotationChunksRemaining = 0;
+    this.rotationCursorSurface = Surface.FLOOR;
     this.spawnInitialChunks();
   }
 
@@ -113,9 +143,11 @@ export class ChunkManager {
       lateralSpeed: CONFIG.DIFFICULTY.SPEED_MIN * CONFIG.DIFFICULTY.LATERAL_RATIO,
       jumpStrength: CONFIG.DIFFICULTY.JUMP_STRENGTH,
       obstacleChance: 0,
-      gapChance: 0,
-      forcedShiftRate: 0,
+      gapChance: CONFIG.DIFFICULTY.GAP_CHANCE_MIN,
+      forcedShiftRate: CONFIG.DIFFICULTY.SHIFT_RATE_MIN,
       level: 0,
+      elapsedSeconds: 0,
+      difficultyStep: 0,
     };
 
     for (let i = 0; i < CONFIG.CHUNKS_AHEAD + 1; i++) {
@@ -169,49 +201,481 @@ export class ChunkManager {
   }
 
   private generateChunkData(index: number, difficulty: DifficultyParams): ChunkData {
-    const rng = seededRandom(index);
+    const rng = seededRandom((index ^ this.runSeed) >>> 0);
 
-    if (index < 2) {
-      const solidRow = (): TileData[] =>
-        Array.from({ length: N }, () => ({ hasTile: true, obstacleType: -1 }));
+    if (index < CONFIG.GENERATION.SAFE_START_CHUNKS) {
+      const surfaces = this.createSolidSurfaces();
+      this.applyBreatherGaps(surfaces, difficulty, rng);
+      this.applyObstacleLayout(surfaces, difficulty, rng, {
+        mode: 'none',
+        emptied: [],
+        survivors: [Surface.FLOOR, Surface.RIGHT, Surface.CEILING, Surface.LEFT],
+        forcedShift: -1,
+      });
       return {
         index,
-        pattern: 'SAFE_START',
+        pattern: 'SAFE_BREATHER',
         forceShiftToSurface: -1,
-        surfaces: [solidRow(), solidRow(), solidRow(), solidRow()],
+        surfaces,
       };
     }
 
-    const pattern = this.library.getPattern(difficulty.level, rng());
+    const surfaces = this.createSolidSurfaces();
+    const mustSupportFloor = this.lowFloorSupportStreak >= CONFIG.GENERATION.MAX_CONSECUTIVE_LOW_FLOOR_SUPPORT;
+    const layoutKind = this.chooseLayoutKind(difficulty.level, rng, mustSupportFloor);
 
-    const surfaces = pattern.surfaces.map((surfaceTiles) =>
-      surfaceTiles.map((tile): TileData => {
-        if (!tile.hasTile) return { hasTile: false, obstacleType: -1 };
+    let primarySurface: Surface = Surface.FLOOR;
+    let forceShiftToSurface: Surface | -1 = -1;
 
-        if (rng() < difficulty.gapChance * 0.22) {
-          return { hasTile: false, obstacleType: -1 };
-        }
+    if (layoutKind === 'single') {
+      const result = this.applySingleRouteLayout(surfaces, difficulty, rng, mustSupportFloor);
+      primarySurface = result.primary;
+      forceShiftToSurface = result.forceShift;
+    } else if (layoutKind === 'dual') {
+      const result = this.applyDualRouteLayout(surfaces, difficulty, rng, mustSupportFloor);
+      primarySurface = result.primary;
+      forceShiftToSurface = result.forceShift;
+    } else {
+      this.applyBreatherGaps(surfaces, difficulty, rng);
+      primarySurface = this.pickPrimarySurface(rng, mustSupportFloor);
+      forceShiftToSurface = -1;
+    }
 
-        if (!CONFIG.ENABLE_OBSTACLES) {
-          return { hasTile: true, obstacleType: -1 };
-        }
+    const depletion = this.applySurfaceDepletion(surfaces, difficulty, rng, primarySurface);
 
-        let obstacleType = tile.obstacleType;
+    this.applyObstacleLayout(surfaces, difficulty, rng, depletion);
+    this.ensureAtLeastOneGap(surfaces, rng);
 
-        if (obstacleType < 0 && rng() < difficulty.obstacleChance * 0.42) {
-          const thornChance = difficulty.level >= 0.45 ? 0.35 : 0.12;
-          obstacleType = rng() < thornChance ? ObstacleType.THORN_BALL_RAIL : ObstacleType.MUSHROOM;
-        }
+    this.lastPrimarySurface = primarySurface;
+    this.lastLayoutKind = layoutKind;
 
-        return { hasTile: true, obstacleType };
-      }),
-    ) as [TileData[], TileData[], TileData[], TileData[]];
+    const floorSolidCount = this.countSolid(surfaces[Surface.FLOOR]);
+    if (floorSolidCount <= 1) {
+      this.lowFloorSupportStreak++;
+    } else {
+      this.lowFloorSupportStreak = 0;
+    }
 
+    const patternHint = this.library.getPattern(difficulty.level, rng());
     return {
       index,
-      pattern: pattern.name,
-      forceShiftToSurface: pattern.forceShift,
+      pattern: `${layoutKind.toUpperCase()}_${depletion.mode.toUpperCase()}_${patternHint.name}`,
+      forceShiftToSurface: depletion.forcedShift !== -1 ? depletion.forcedShift : forceShiftToSurface,
       surfaces,
     };
+  }
+
+  private chooseLayoutKind(level: number, rng: () => number, mustSupportFloor: boolean): LayoutKind {
+    if (mustSupportFloor) {
+      return rng() < 0.65 ? 'dual' : 'breather';
+    }
+
+    const G = CONFIG.GENERATION;
+    const wSingle = lerp(G.SINGLE_ROUTE_WEIGHT_MIN, G.SINGLE_ROUTE_WEIGHT_MAX, level);
+    const wDual = lerp(G.DUAL_ROUTE_WEIGHT_MIN, G.DUAL_ROUTE_WEIGHT_MAX, level);
+    const wBreather = lerp(G.BREATHER_WEIGHT_MIN, G.BREATHER_WEIGHT_MAX, level);
+
+    const total = wSingle + wDual + wBreather;
+    const pick = rng() * total;
+
+    let selected: LayoutKind;
+    if (pick < wSingle) selected = 'single';
+    else if (pick < wSingle + wDual) selected = 'dual';
+    else selected = 'breather';
+
+    // Avoid repeating the exact same layout too often; keeps pacing fresh.
+    if (selected === this.lastLayoutKind && rng() < 0.38) {
+      if (selected === 'single') return 'dual';
+      if (selected === 'dual') return rng() < 0.5 ? 'single' : 'breather';
+      return 'dual';
+    }
+
+    return selected;
+  }
+
+  private applySingleRouteLayout(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    difficulty: DifficultyParams,
+    rng: () => number,
+    mustSupportFloor: boolean,
+  ): { primary: Surface; forceShift: Surface | -1 } {
+    const G = CONFIG.GENERATION;
+    const primary = this.pickPrimarySurface(rng, mustSupportFloor);
+    const secondary = shiftSurface(primary, rng() < 0.5 ? 1 : -1);
+
+    for (let s = 0; s < 4; s++) {
+      this.fillSurfaceAsGaps(surfaces[s]);
+    }
+
+    for (const tile of surfaces[primary]) {
+      tile.hasTile = true;
+      tile.obstacleType = -1;
+    }
+
+    const routeGapChance = lerp(G.SINGLE_ROUTE_GAP_MIN, G.SINGLE_ROUTE_GAP_MAX, difficulty.level);
+    this.applyRandomGaps(surfaces[primary], routeGapChance, rng);
+    this.ensureSolidCount(surfaces[primary], G.MIN_SOLID_SINGLE_ROUTE, rng);
+
+    const sparseSolidCount = this.randomInt(G.SPARSE_SOLID_MIN, G.SPARSE_SOLID_MAX, rng);
+    this.ensureSolidCount(surfaces[secondary], sparseSolidCount, rng);
+
+    // Keep at least one additional surface with sparse support so it is not trivially one-rail forever.
+    const tertiary = shiftSurface(secondary, rng() < 0.5 ? 1 : -1);
+    this.ensureSolidCount(surfaces[tertiary], 1, rng);
+
+    const forceShiftChance = Math.min(1, G.FORCE_SHIFT_SINGLE_BASE + difficulty.forcedShiftRate * 0.7);
+    const forceShift = rng() < forceShiftChance ? primary : -1;
+    return { primary, forceShift };
+  }
+
+  private applyDualRouteLayout(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    difficulty: DifficultyParams,
+    rng: () => number,
+    mustSupportFloor: boolean,
+  ): { primary: Surface; forceShift: Surface | -1 } {
+    const G = CONFIG.GENERATION;
+    const primary = this.pickPrimarySurface(rng, mustSupportFloor);
+    const secondary = shiftSurface(primary, rng() < 0.5 ? 1 : -1);
+
+    for (let s = 0; s < 4; s++) {
+      this.fillSurfaceAsGaps(surfaces[s]);
+    }
+
+    for (const tile of surfaces[primary]) {
+      tile.hasTile = true;
+      tile.obstacleType = -1;
+    }
+    for (const tile of surfaces[secondary]) {
+      tile.hasTile = true;
+      tile.obstacleType = -1;
+    }
+
+    const dualGapChance = lerp(G.DUAL_ROUTE_GAP_MIN, G.DUAL_ROUTE_GAP_MAX, difficulty.level);
+    this.applyRandomGaps(surfaces[primary], dualGapChance, rng);
+    this.applyRandomGaps(surfaces[secondary], dualGapChance, rng);
+
+    this.ensureSolidCount(surfaces[primary], G.MIN_SOLID_DUAL_ROUTE, rng);
+    this.ensureSolidCount(surfaces[secondary], G.MIN_SOLID_DUAL_ROUTE, rng);
+
+    // Complementary cuts to force switching between the two routes.
+    const idxA = this.randomInt(0, N - 1, rng);
+    const idxB = this.randomInt(0, N - 1, rng);
+    if (idxA !== idxB) {
+      surfaces[primary][idxA].hasTile = false;
+      surfaces[primary][idxA].obstacleType = -1;
+      surfaces[secondary][idxB].hasTile = false;
+      surfaces[secondary][idxB].obstacleType = -1;
+
+      surfaces[primary][idxB].hasTile = true;
+      surfaces[primary][idxB].obstacleType = -1;
+      surfaces[secondary][idxA].hasTile = true;
+      surfaces[secondary][idxA].obstacleType = -1;
+    }
+
+    const sparseSolidCount = this.randomInt(G.SPARSE_SOLID_MIN, G.SPARSE_SOLID_MAX, rng);
+    const otherA = shiftSurface(secondary, 1);
+    const otherB = shiftSurface(secondary, -1);
+    this.ensureSolidCount(surfaces[otherA], sparseSolidCount, rng);
+    this.ensureSolidCount(surfaces[otherB], sparseSolidCount, rng);
+
+    const forceShiftChance = Math.min(1, G.FORCE_SHIFT_DUAL_BASE + difficulty.forcedShiftRate * 0.5);
+    const forceShift = rng() < forceShiftChance ? (rng() < 0.5 ? primary : secondary) : -1;
+    return { primary, forceShift };
+  }
+
+  private applyBreatherGaps(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    difficulty: DifficultyParams,
+    rng: () => number,
+  ): void {
+    const G = CONFIG.GENERATION;
+    const gapChance = lerp(G.BREATHER_GAP_MIN, G.BREATHER_GAP_MAX, difficulty.level);
+
+    for (let s = 0; s < 4; s++) {
+      for (const tile of surfaces[s]) {
+        tile.hasTile = true;
+        tile.obstacleType = -1;
+      }
+      this.applyRandomGaps(surfaces[s], gapChance, rng);
+      this.ensureSolidCount(surfaces[s], G.MIN_SOLID_BREATHER, rng);
+    }
+  }
+
+  private applySurfaceDepletion(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    difficulty: DifficultyParams,
+    rng: () => number,
+    primarySurface: Surface,
+  ): DepletionPlan {
+    const G = CONFIG.GENERATION;
+    const level = difficulty.level;
+    const allSurfaces = this.getAllSurfaces();
+
+    let mode: DepletionMode = 'none';
+    let emptied: Surface[] = [];
+    let forcedShift: Surface | -1 = -1;
+
+    const rotationChance = lerp(G.ROTATION_SEQUENCE_CHANCE_MIN, G.ROTATION_SEQUENCE_CHANCE_MAX, level);
+    const runRotation = this.rotationChunksRemaining > 0 || rng() < rotationChance;
+
+    if (runRotation) {
+      if (this.rotationChunksRemaining <= 0) {
+        this.rotationChunksRemaining = this.randomInt(
+          G.ROTATION_SEQUENCE_LEN_MIN,
+          G.ROTATION_SEQUENCE_LEN_MAX,
+          rng,
+        );
+        this.rotationCursorSurface = shiftSurface(primarySurface, 1);
+      }
+
+      const emptiedSurface = this.rotationCursorSurface;
+      emptied = [emptiedSurface];
+      mode = 'rotation';
+      this.rotationChunksRemaining = Math.max(0, this.rotationChunksRemaining - 1);
+      this.rotationCursorSurface = shiftSurface(emptiedSurface, 1);
+      forcedShift = this.rotationCursorSurface;
+    } else {
+      this.rotationChunksRemaining = 0;
+
+      const multiChance = lerp(G.MULTI_EMPTY_CHANCE_MIN, G.MULTI_EMPTY_CHANCE_MAX, level);
+      const floorEmptyChance = lerp(G.FLOOR_EMPTY_CHANCE_MIN, G.FLOOR_EMPTY_CHANCE_MAX, level);
+
+      if (rng() < multiChance) {
+        let emptyCount = 2;
+        if (level >= G.TRIPLE_EMPTY_UNLOCK_LEVEL) {
+          const tripleChance = lerp(G.TRIPLE_EMPTY_CHANCE_MIN, G.TRIPLE_EMPTY_CHANCE_MAX, level);
+          if (rng() < tripleChance) {
+            emptyCount = 3;
+          }
+        }
+
+        emptied = this.chooseDistinctSurfaces(emptyCount, rng, primarySurface);
+        mode = 'multi_empty';
+      } else if (rng() < floorEmptyChance) {
+        emptied = [Surface.FLOOR];
+        mode = 'floor_empty';
+      }
+    }
+
+    if (emptied.length === 0) {
+      return {
+        mode: 'none',
+        emptied: [],
+        survivors: allSurfaces,
+        forcedShift: -1,
+      };
+    }
+
+    for (const surface of emptied) {
+      this.fillSurfaceAsGaps(surfaces[surface]);
+    }
+
+    const survivors = allSurfaces.filter((surface) => !emptied.includes(surface));
+    for (const survivor of survivors) {
+      const gapPenalty = mode === 'rotation' ? 0.78 : 0.6;
+      const gapChance = lerp(
+        CONFIG.GENERATION.BREATHER_GAP_MIN,
+        CONFIG.GENERATION.DUAL_ROUTE_GAP_MAX,
+        level * gapPenalty,
+      );
+      this.applyRandomGaps(surfaces[survivor], gapChance, rng);
+      this.ensureSolidCount(surfaces[survivor], Math.max(1, CONFIG.GENERATION.MIN_SOLID_DUAL_ROUTE), rng);
+    }
+
+    if (mode === 'rotation' && survivors.length > 0) {
+      const preferred = shiftSurface(emptied[0], 1);
+      this.ensureSolidCount(surfaces[preferred], CONFIG.GENERATION.MIN_SOLID_DUAL_ROUTE + 1, rng);
+    }
+
+    if (forcedShift === -1 && survivors.length > 0) {
+      forcedShift = survivors[this.randomInt(0, survivors.length - 1, rng)];
+    }
+
+    return { mode, emptied, survivors, forcedShift };
+  }
+
+  private applyObstacleLayout(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    difficulty: DifficultyParams,
+    rng: () => number,
+    depletion: DepletionPlan,
+  ): void {
+    if (!CONFIG.ENABLE_OBSTACLES) return;
+    if (difficulty.elapsedSeconds < CONFIG.GENERATION.OBSTACLE_GRACE_SECONDS) return;
+
+    const G = CONFIG.GENERATION;
+    const mushroomChance = lerp(G.MUSHROOM_CHANCE_MIN, G.MUSHROOM_CHANCE_MAX, difficulty.level);
+
+    let thornProgress = 0;
+    if (difficulty.level > G.THORN_UNLOCK_LEVEL) {
+      const span = Math.max(0.001, 1 - G.THORN_UNLOCK_LEVEL);
+      thornProgress = (difficulty.level - G.THORN_UNLOCK_LEVEL) / span;
+    }
+    const thornChance = lerp(G.THORN_CHANCE_MIN, G.THORN_CHANCE_MAX, thornProgress);
+
+    const maxPerSurface = this.randomInt(
+      G.MAX_OBSTACLES_PER_SURFACE_MIN,
+      G.MAX_OBSTACLES_PER_SURFACE_MAX,
+      rng,
+    );
+
+    const survivorKeep = lerp(
+      G.SURVIVOR_OBSTACLE_KEEP_RATIO_MIN,
+      G.SURVIVOR_OBSTACLE_KEEP_RATIO_MAX,
+      difficulty.level,
+    );
+
+    for (let s = 0; s < 4; s++) {
+      const surface = surfaces[s];
+      let placedOnSurface = 0;
+
+      const isEmptiedSurface = depletion.emptied.includes(s as Surface);
+      if (isEmptiedSurface) continue;
+
+      for (let i = 0; i < surface.length; i++) {
+        const tile = surface[i];
+        if (!tile.hasTile || tile.obstacleType >= 0) continue;
+        if (placedOnSurface >= maxPerSurface) break;
+
+        if (rng() > mushroomChance) continue;
+
+        if (thornProgress > 0 && rng() < thornChance) {
+          tile.obstacleType = ObstacleType.THORN_BALL_RAIL;
+        } else {
+          tile.obstacleType = ObstacleType.MUSHROOM;
+        }
+
+        placedOnSurface++;
+      }
+    }
+
+    if (depletion.emptied.length >= 2) {
+      for (const survivor of depletion.survivors) {
+        for (const tile of surfaces[survivor]) {
+          if (tile.obstacleType < 0) continue;
+          if (rng() > survivorKeep) {
+            tile.obstacleType = -1;
+          }
+        }
+      }
+    }
+  }
+
+  private ensureAtLeastOneGap(surfaces: [TileData[], TileData[], TileData[], TileData[]], rng: () => number): void {
+    for (let s = 0; s < 4; s++) {
+      for (const tile of surfaces[s]) {
+        if (!tile.hasTile) return;
+      }
+    }
+
+    const targetSurface = this.pickPrimarySurface(rng, false);
+    const idx = this.randomInt(0, N - 1, rng);
+    surfaces[targetSurface][idx].hasTile = false;
+    surfaces[targetSurface][idx].obstacleType = -1;
+  }
+
+  private pickPrimarySurface(rng: () => number, forceFloor: boolean): Surface {
+    if (forceFloor) return Surface.FLOOR;
+
+    const candidates: Surface[] = [Surface.FLOOR, Surface.RIGHT, Surface.CEILING, Surface.LEFT];
+    if (!CONFIG.GENERATION.AVOID_REPEAT_PRIMARY_SURFACE) {
+      return candidates[this.randomInt(0, candidates.length - 1, rng)];
+    }
+
+    const filtered = candidates.filter((s) => s !== this.lastPrimarySurface);
+    if (filtered.length === 0) {
+      return this.lastPrimarySurface;
+    }
+
+    return filtered[this.randomInt(0, filtered.length - 1, rng)];
+  }
+
+  private createSolidSurfaces(): [TileData[], TileData[], TileData[], TileData[]] {
+    return [
+      this.createSolidSurface(),
+      this.createSolidSurface(),
+      this.createSolidSurface(),
+      this.createSolidSurface(),
+    ];
+  }
+
+  private createSolidSurface(): TileData[] {
+    return Array.from({ length: N }, () => ({ hasTile: true, obstacleType: -1 }));
+  }
+
+  private fillSurfaceAsGaps(surface: TileData[]): void {
+    for (const tile of surface) {
+      tile.hasTile = false;
+      tile.obstacleType = -1;
+    }
+  }
+
+  private applyRandomGaps(surface: TileData[], chance: number, rng: () => number): void {
+    for (const tile of surface) {
+      if (!tile.hasTile) continue;
+      if (rng() < chance) {
+        tile.hasTile = false;
+        tile.obstacleType = -1;
+      }
+    }
+  }
+
+  private ensureSolidCount(surface: TileData[], minSolidCount: number, rng: () => number): void {
+    let solidCount = this.countSolid(surface);
+    while (solidCount < minSolidCount) {
+      const idx = this.randomInt(0, surface.length - 1, rng);
+      if (surface[idx].hasTile) continue;
+      surface[idx].hasTile = true;
+      surface[idx].obstacleType = -1;
+      solidCount++;
+    }
+  }
+
+  private countSolid(surface: TileData[]): number {
+    let count = 0;
+    for (const tile of surface) {
+      if (tile.hasTile) count++;
+    }
+    return count;
+  }
+
+  private getAllSurfaces(): Surface[] {
+    return [Surface.FLOOR, Surface.RIGHT, Surface.CEILING, Surface.LEFT];
+  }
+
+  private chooseDistinctSurfaces(
+    count: number,
+    rng: () => number,
+    preferredFirst: Surface,
+  ): Surface[] {
+    const pool = this.getAllSurfaces();
+    const picked: Surface[] = [];
+
+    if (!picked.includes(preferredFirst) && rng() < 0.52) {
+      picked.push(preferredFirst);
+    }
+
+    while (picked.length < count && pool.length > 0) {
+      const idx = this.randomInt(0, pool.length - 1, rng);
+      const candidate = pool.splice(idx, 1)[0];
+      if (!picked.includes(candidate)) {
+        picked.push(candidate);
+      }
+    }
+
+    while (picked.length < count) {
+      const candidate = this.getAllSurfaces()[this.randomInt(0, 3, rng)];
+      if (!picked.includes(candidate)) {
+        picked.push(candidate);
+      }
+    }
+
+    return picked;
+  }
+
+  private randomInt(min: number, max: number, rng: () => number): number {
+    if (max <= min) return min;
+    return min + Math.floor(rng() * (max - min + 1));
   }
 }

@@ -30,15 +30,19 @@ export class DifficultyManager {
 
     const D = CONFIG.DIFFICULTY;
     const speed = lerp(D.SPEED_MIN, D.SPEED_MAX, te);
+    const step = Math.floor(this.elapsed / D.STAGE_DURATION_SECONDS);
+    const stepRatio = Math.min(step / D.MAX_STAGE_INDEX, 1);
 
     return {
       speed,
       lateralSpeed:    speed * D.LATERAL_RATIO,
       jumpStrength:    D.JUMP_STRENGTH,
-      obstacleChance:  lerp(D.OBS_CHANCE_MIN, D.OBS_CHANCE_MAX, t),
-      gapChance:       lerp(D.GAP_CHANCE_MIN, D.GAP_CHANCE_MAX, t),
-      forcedShiftRate: lerp(D.SHIFT_RATE_MIN, D.SHIFT_RATE_MAX, t),
+      obstacleChance:  lerp(D.OBS_CHANCE_MIN, D.OBS_CHANCE_MAX, stepRatio),
+      gapChance:       lerp(D.GAP_CHANCE_MIN, D.GAP_CHANCE_MAX, stepRatio),
+      forcedShiftRate: lerp(D.SHIFT_RATE_MIN, D.SHIFT_RATE_MAX, stepRatio),
       level:           t,
+      elapsedSeconds:  this.elapsed,
+      difficultyStep:  step,
     };
   }
 

@@ -29,6 +29,8 @@ export interface DifficultyParams {
   gapChance:       number;   // 0..1 probability per tile slot (on current surface)
   forcedShiftRate: number;   // 0..1 probability that a new chunk forces a surface shift
   level:           number;   // 0..1 normalized difficulty level (for pattern selection)
+  elapsedSeconds:  number;   // total run time in seconds
+  difficultyStep:  number;   // difficulty step index (every STAGE_DURATION_SECONDS)
 }
 
 // ─── Tile Data ─────────────────────────────────────────────────────────────

@@ -81,6 +81,10 @@ interface ObstacleSlot {
   halfSpan: number;
   speed: number;
   phase: number;
+  mushroomScaleMul: number;
+  mushroomHitRadius: number;
+  mushroomHitHalfDepth: number;
+  mushroomHitHeight: number;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -103,7 +107,7 @@ export class Chunk {
   private static readonly liveSlots = new Set<ObstacleSlot>();
 
   readonly group: THREE.Group;
-  readonly tileMeshes: THREE.Mesh[][];
+  readonly tileInstances: THREE.InstancedMesh[];
   readonly backdropMeshes: THREE.Mesh[];
 
   data: ChunkData | null = null;
@@ -112,20 +116,23 @@ export class Chunk {
   index = -1;
 
   private readonly obstacleSlots: ObstacleSlot[] = [];
+  private readonly tileDummy = new THREE.Object3D();
+  private readonly tileHiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
   constructor(private readonly assets: ChunkSharedAssets) {
     this.group = new THREE.Group();
-    this.tileMeshes = [];
+    this.tileInstances = [];
     this.backdropMeshes = [];
 
     for (let s = 0; s < 4; s++) {
-      this.tileMeshes[s] = [];
+      const mesh = new THREE.InstancedMesh(this.assets.tileGeo, this.assets.tileMats[s], N);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       for (let t = 0; t < N; t++) {
-        const mesh = new THREE.Mesh(this.assets.tileGeo, this.assets.tileMats[s]);
-        mesh.visible = false;
-        this.group.add(mesh);
-        this.tileMeshes[s].push(mesh);
+        mesh.setMatrixAt(t, this.tileHiddenMatrix);
       }
+      mesh.instanceMatrix.needsUpdate = true;
+      this.group.add(mesh);
+      this.tileInstances.push(mesh);
     }
 
     for (let s = 0; s < 4; s++) {
@@ -165,9 +172,11 @@ export class Chunk {
     scene.remove(this.group);
 
     for (let s = 0; s < 4; s++) {
+      const instanced = this.tileInstances[s];
       for (let t = 0; t < N; t++) {
-        this.tileMeshes[s][t].visible = false;
+        instanced.setMatrixAt(t, this.tileHiddenMatrix);
       }
+      instanced.instanceMatrix.needsUpdate = true;
     }
 
     for (const slot of this.obstacleSlots) {
@@ -194,9 +203,9 @@ export class Chunk {
       const zDelta = Math.abs(worldZ - hazardWorldZ);
 
       if (slot.type === ObstacleType.MUSHROOM) {
-        if (heightAboveSurface > Chunk.mushroomHitHeight) continue;
-        if (Math.abs(lateral - slot.centerLateral) > Chunk.mushroomHitRadius) continue;
-        if (zDelta > Chunk.mushroomHitHalfDepth) continue;
+        if (heightAboveSurface > slot.mushroomHitHeight) continue;
+        if (Math.abs(lateral - slot.centerLateral) > slot.mushroomHitRadius) continue;
+        if (zDelta > slot.mushroomHitHalfDepth) continue;
         return true;
       }
 
@@ -221,26 +230,28 @@ export class Chunk {
     for (let s = 0; s < 4; s++) {
       const surface = s as Surface;
       const surfData = this.data.surfaces[s];
+      const instanced = this.tileInstances[s];
 
       for (let t = 0; t < N; t++) {
         const tile = surfData[t];
-        const mesh = this.tileMeshes[s][t];
 
         if (!tile.hasTile) {
-          mesh.visible = false;
+          instanced.setMatrixAt(t, this.tileHiddenMatrix);
           continue;
         }
 
-        mesh.visible = true;
         const lateral = -W + TW * 0.5 + t * TW;
         const localZ = -CL / 2;
-        this.placeTile(mesh, surface, lateral, localZ);
+        this.placeTile(surface, lateral, localZ);
+        instanced.setMatrixAt(t, this.tileDummy.matrix);
 
         if (tile.obstacleType >= 0 && obstacleSlotIdx < this.obstacleSlots.length) {
           const slot = this.obstacleSlots[obstacleSlotIdx++];
           this.activateObstacleSlot(slot, surface, lateral, localZ, tile.obstacleType, obstacleSlotIdx);
         }
       }
+
+      instanced.instanceMatrix.needsUpdate = true;
     }
 
     for (let i = obstacleSlotIdx; i < this.obstacleSlots.length; i++) {
@@ -291,6 +302,10 @@ export class Chunk {
       halfSpan: TW,
       speed: CONFIG.THORN_MOVE_SPEED_MIN,
       phase: 0,
+      mushroomScaleMul: 1,
+      mushroomHitRadius: Chunk.mushroomHitRadius,
+      mushroomHitHalfDepth: Chunk.mushroomHitHalfDepth,
+      mushroomHitHeight: Chunk.mushroomHitHeight,
     };
   }
 
@@ -326,7 +341,31 @@ export class Chunk {
 
     slot.thornRoot.visible = false;
     slot.mushroomRoot.visible = true;
+    this.configureMushroom(slot, obstacleSlotIdx);
     this.placeSurfaceObject(slot.mushroomRoot, surface, lateral, localZ, SLAB + 0.01);
+  }
+
+  private configureMushroom(slot: ObstacleSlot, obstacleSlotIdx: number): void {
+    const scaleRnd = this.obstacleRand01(obstacleSlotIdx, 0xa341316c);
+    const minScale = CONFIG.MUSHROOM_SCALE_VARIATION_MIN;
+    const maxScale = CONFIG.MUSHROOM_SCALE_VARIATION_MAX;
+    slot.mushroomScaleMul = minScale + (maxScale - minScale) * scaleRnd;
+    slot.mushroomRoot.scale.setScalar(slot.mushroomScaleMul);
+    this.refreshMushroomHitMetrics(slot);
+  }
+
+  private obstacleRand01(obstacleSlotIdx: number, salt: number): number {
+    let seed = (this.index + 1) ^ Math.imul(obstacleSlotIdx + 1, 0x9e3779b1) ^ salt;
+    seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+    seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+    seed ^= seed >>> 16;
+    return (seed >>> 0) / 0xffffffff;
+  }
+
+  private refreshMushroomHitMetrics(slot: ObstacleSlot): void {
+    slot.mushroomHitRadius = Math.max(0.1, Chunk.mushroomHitRadius * slot.mushroomScaleMul);
+    slot.mushroomHitHalfDepth = Math.max(0.1, Chunk.mushroomHitHalfDepth * slot.mushroomScaleMul);
+    slot.mushroomHitHeight = Math.max(0.15, Chunk.mushroomHitHeight * slot.mushroomScaleMul);
   }
 
   private configureThornMotion(slot: ObstacleSlot, obstacleSlotIdx: number): void {
@@ -380,25 +419,29 @@ export class Chunk {
     );
   }
 
-  private placeTile(mesh: THREE.Mesh, surface: Surface, lateral: number, localZ: number): void {
+  private placeTile(surface: Surface, lateral: number, localZ: number): void {
+    this.tileDummy.scale.set(1, 1, 1);
+
     switch (surface) {
       case Surface.FLOOR:
-        mesh.position.set(lateral, -W + SLAB / 2, localZ);
-        mesh.rotation.set(0, 0, 0);
+        this.tileDummy.position.set(lateral, -W + SLAB / 2, localZ);
+        this.tileDummy.rotation.set(0, 0, 0);
         break;
       case Surface.RIGHT:
-        mesh.position.set(W - SLAB / 2, lateral, localZ);
-        mesh.rotation.set(0, 0, -Math.PI / 2);
+        this.tileDummy.position.set(W - SLAB / 2, lateral, localZ);
+        this.tileDummy.rotation.set(0, 0, -Math.PI / 2);
         break;
       case Surface.CEILING:
-        mesh.position.set(-lateral, W - SLAB / 2, localZ);
-        mesh.rotation.set(0, 0, Math.PI);
+        this.tileDummy.position.set(-lateral, W - SLAB / 2, localZ);
+        this.tileDummy.rotation.set(0, 0, Math.PI);
         break;
       case Surface.LEFT:
-        mesh.position.set(-W + SLAB / 2, -lateral, localZ);
-        mesh.rotation.set(0, 0, Math.PI / 2);
+        this.tileDummy.position.set(-W + SLAB / 2, -lateral, localZ);
+        this.tileDummy.rotation.set(0, 0, Math.PI / 2);
         break;
     }
+
+    this.tileDummy.updateMatrix();
   }
 
   private placeSurfaceObject(
@@ -415,7 +458,8 @@ export class Chunk {
         break;
       case Surface.RIGHT:
         object.position.set(W - inwardOffset, lateral, localZ);
-        object.rotation.set(0, 0, -Math.PI / 2);
+        // On RIGHT wall, model local +Y must point toward tunnel center (-X).
+        object.rotation.set(0, 0, Math.PI / 2);
         break;
       case Surface.CEILING:
         object.position.set(-lateral, W - inwardOffset, localZ);
@@ -423,7 +467,8 @@ export class Chunk {
         break;
       case Surface.LEFT:
         object.position.set(-W + inwardOffset, -lateral, localZ);
-        object.rotation.set(0, 0, Math.PI / 2);
+        // On LEFT wall, model local +Y must point toward tunnel center (+X).
+        object.rotation.set(0, 0, -Math.PI / 2);
         break;
     }
   }
@@ -441,9 +486,18 @@ export class Chunk {
         this.bounds.getSize(this.size);
         const sourceHeight = Math.max(this.size.y, 0.0001);
         this.mushroomScale = CONFIG.MUSHROOM_MODEL_HEIGHT / sourceHeight;
-        Chunk.mushroomHitRadius = Math.max(0.12, (this.size.x * this.mushroomScale) * 0.5);
-        Chunk.mushroomHitHalfDepth = Math.max(0.12, (this.size.z * this.mushroomScale) * 0.5);
-        Chunk.mushroomHitHeight = Math.max(0.2, this.size.y * this.mushroomScale);
+        Chunk.mushroomHitRadius = Math.max(
+          0.12,
+          (this.size.x * this.mushroomScale) * 0.5 * CONFIG.MUSHROOM_HIT_RADIUS_MULTIPLIER,
+        );
+        Chunk.mushroomHitHalfDepth = Math.max(
+          0.12,
+          (this.size.z * this.mushroomScale) * 0.5 * CONFIG.MUSHROOM_HIT_DEPTH_MULTIPLIER,
+        );
+        Chunk.mushroomHitHeight = Math.max(
+          0.2,
+          this.size.y * this.mushroomScale * CONFIG.MUSHROOM_HIT_HEIGHT_MULTIPLIER,
+        );
         this.syncModelsToSlots();
       },
       undefined,
@@ -474,6 +528,9 @@ export class Chunk {
   private static syncModelsToSlots(): void {
     for (const slot of this.liveSlots) {
       this.applyModelsToSlot(slot);
+      slot.mushroomHitRadius = Math.max(0.1, Chunk.mushroomHitRadius * slot.mushroomScaleMul);
+      slot.mushroomHitHalfDepth = Math.max(0.1, Chunk.mushroomHitHalfDepth * slot.mushroomScaleMul);
+      slot.mushroomHitHeight = Math.max(0.15, Chunk.mushroomHitHeight * slot.mushroomScaleMul);
     }
   }
 
@@ -482,6 +539,10 @@ export class Chunk {
       const clone = this.mushroomTemplate.clone(true);
       clone.scale.setScalar(this.mushroomScale);
       this.bounds.setFromObject(clone);
+      this.bounds.getCenter(this.center);
+      // Keep mushroom base on the surface while centering lateral/depth axes.
+      clone.position.x -= this.center.x;
+      clone.position.z -= this.center.z;
       clone.position.y -= this.bounds.min.y;
       slot.mushroomRoot.add(clone);
       slot.mushroomModel = clone;
