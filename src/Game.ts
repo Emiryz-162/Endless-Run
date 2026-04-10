@@ -10,6 +10,8 @@ import { PatternLibrary } from './world/PatternLibrary';
 import { HUD } from './ui/HUD';
 import { GamePhase, PlayerState } from './types';
 import { PerfSampler } from './core/PerfSampler';
+import { SurfaceSystem } from './player/SurfaceSystem';
+import { CONFIG } from './config';
 
 // Top-level orchestrator. Owns all systems, drives the state machine.
 // Nothing outside this class wires systems together.
@@ -28,6 +30,11 @@ export class Game {
   private readonly hud:        HUD;
   private readonly perf: PerfSampler;
   private lastPlayerState: PlayerState;
+  private deathSequenceTimer = 0;
+  private deathFallVelocity = 0;
+  private deathFallDirX = 0;
+  private deathFallDirY = -1;
+  private deathSpeedSnapshot = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.loop       = new GameLoop();
@@ -58,6 +65,10 @@ export class Game {
     switch (this.phase) {
       case GamePhase.PLAYING:
         this.tickPlaying(dt, input);
+        break;
+
+      case GamePhase.DYING:
+        this.tickDying(dt);
         break;
 
       case GamePhase.DEAD:
@@ -109,10 +120,45 @@ export class Game {
 
     // Death check
     if (!state.isAlive) {
-      this.phase = GamePhase.DEAD;
-      this.hud.showGameOver(Math.floor(state.distanceTraveled));
-      // AUDIO HOOK: playDeathSound()
+      this.startDeathSequence(state, diff.speed);
     }
+  }
+
+  private startDeathSequence(state: PlayerState, speed: number): void {
+    this.phase = GamePhase.DYING;
+    this.deathSequenceTimer = 0;
+    this.deathFallVelocity = 0;
+    this.deathSpeedSnapshot = speed;
+
+    const inward = SurfaceSystem.inwardNormal(state.surface);
+    this.deathFallDirX = -inward.x;
+    this.deathFallDirY = -inward.y;
+    // AUDIO HOOK: playDeathSound()
+  }
+
+  private tickDying(dt: number): void {
+    this.deathSequenceTimer += dt;
+
+    if (this.deathSequenceTimer < CONFIG.DEATH_SEQUENCE_DURATION_SECONDS) {
+      this.deathFallVelocity = Math.min(
+        CONFIG.DEATH_FALL_MAX_SPEED,
+        this.deathFallVelocity + CONFIG.DEATH_FALL_ACCEL * dt,
+      );
+
+      this.lastPlayerState = {
+        ...this.lastPlayerState,
+        x: this.lastPlayerState.x + this.deathFallDirX * this.deathFallVelocity * dt,
+        y: this.lastPlayerState.y + this.deathFallDirY * this.deathFallVelocity * dt,
+      };
+
+      this.playerVisual.syncFromState(this.lastPlayerState);
+      this.camera.update(dt, this.lastPlayerState);
+      this.hud.update(this.lastPlayerState, this.deathSpeedSnapshot);
+      return;
+    }
+
+    this.phase = GamePhase.DEAD;
+    this.hud.showGameOver(Math.floor(this.lastPlayerState.distanceTraveled));
   }
 
   private reset(): void {
@@ -121,6 +167,11 @@ export class Game {
     this.player.reset();
     this.perf.reset();
     this.lastPlayerState = this.player.state;
+    this.deathSequenceTimer = 0;
+    this.deathFallVelocity = 0;
+    this.deathFallDirX = 0;
+    this.deathFallDirY = -1;
+    this.deathSpeedSnapshot = 0;
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.hud.reset();
     this.camera.snap(this.player.state);
