@@ -10,6 +10,7 @@ const N = CONFIG.TILES_PER_CHUNK;
 const TW = (W * 2) / N;
 const SLAB = 0.18;
 const MAX_OBSTACLES_PER_CHUNK = N * 4;
+const ENABLE_CHUNK_BACKDROP = false;
 const MAX_SOLID_TILES_PER_CHUNK = N * 4;
 const MAX_GRASS_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.GRASS_PER_TILE;
 const MAX_FLOWER_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.FLOWERS_PER_TILE;
@@ -175,13 +176,15 @@ export class Chunk {
       this.tileInstances.push(mesh);
     }
 
-    for (let s = 0; s < 4; s++) {
-      const mesh = new THREE.Mesh(this.assets.backdropGeo, this.assets.backdropMats[s]);
-      const cfg = BACKDROP_CFG[s];
-      mesh.position.set(cfg.px, cfg.py, cfg.pz);
-      mesh.rotation.set(cfg.rx, cfg.ry, cfg.rz);
-      this.group.add(mesh);
-      this.backdropMeshes.push(mesh);
+    if (ENABLE_CHUNK_BACKDROP) {
+      for (let s = 0; s < 4; s++) {
+        const mesh = new THREE.Mesh(this.assets.backdropGeo, this.assets.backdropMats[s]);
+        const cfg = BACKDROP_CFG[s];
+        mesh.position.set(cfg.px, cfg.py, cfg.pz);
+        mesh.rotation.set(cfg.rx, cfg.ry, cfg.rz);
+        this.group.add(mesh);
+        this.backdropMeshes.push(mesh);
+      }
     }
 
     this.grassDecorInstances = new THREE.InstancedMesh(
