@@ -599,9 +599,9 @@ export class ChunkManager {
     depletion: DepletionPlan,
   ): void {
     if (!CONFIG.ENABLE_OBSTACLES) return;
-    if (difficulty.elapsedSeconds < CONFIG.GENERATION.OBSTACLE_GRACE_SECONDS) return;
 
     const G = CONFIG.GENERATION;
+    const canSpawnAdvancedObstacles = difficulty.elapsedSeconds >= G.OBSTACLE_GRACE_SECONDS;
     const mushroomChance = lerp(G.MUSHROOM_CHANCE_MIN, G.MUSHROOM_CHANCE_MAX, difficulty.level);
     const treeToMushroomRatio = Math.max(0, G.TREE_TO_MUSHROOM_RATIO);
     const treeShareWithinGrounded = treeToMushroomRatio / (1 + treeToMushroomRatio);
@@ -639,9 +639,9 @@ export class ChunkManager {
 
         if (rng() > mushroomChance) continue;
 
-        if (thornProgress > 0 && rng() < thornChance) {
+        if (canSpawnAdvancedObstacles && thornProgress > 0 && rng() < thornChance) {
           tile.obstacleType = ObstacleType.THORN_BALL_RAIL;
-        } else if (rng() < treeShareWithinGrounded) {
+        } else if (canSpawnAdvancedObstacles && rng() < treeShareWithinGrounded) {
           tile.obstacleType = ObstacleType.TREE;
         } else {
           tile.obstacleType = ObstacleType.MUSHROOM;
