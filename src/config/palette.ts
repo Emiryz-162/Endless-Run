@@ -18,9 +18,9 @@ export const PALETTE = {
 } as const;
 
 export const THEME = {
-  floor: PALETTE.skyPopBlue,
-  leftWall: PALETTE.carrotOrange,
-  rightWall: PALETTE.berryPurple,
+  floor: PALETTE.mintGreen,
+  leftWall: PALETTE.mintGreen,
+  rightWall: PALETTE.mintGreen,
   ceiling: PALETTE.mintGreen,
   danger: PALETTE.coralRed,
 
