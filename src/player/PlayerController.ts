@@ -15,10 +15,11 @@ export class PlayerController {
 
   private isGrounded = true;
   private isAlive = true;
-  private recoveryLocked = false;
+  private fallMode: 'none' | 'jump' | 'gap' = 'none';
   private distanceTraveled = 0;
 
   private readonly position = new THREE.Vector3();
+  private readonly previousPosition = new THREE.Vector3();
   private readonly velocity = new THREE.Vector3();
   private readonly gravityDir = new THREE.Vector3();
   private readonly landingContact: SurfaceContact = {
@@ -46,18 +47,16 @@ export class PlayerController {
     this.advanceForward(dt, difficulty);
     this.applyLateralControl(dt, input, difficulty);
     this.tryJump(input, difficulty);
+    this.previousPosition.copy(this.position);
     this.integratePhysics(dt);
-    this.updateRecoveryLock();
 
-    if (!this.recoveryLocked) {
-      this.collision.resolveSolidPenetration(
-        chunks,
-        this.position,
-        this.velocity,
-        this.position.z,
-        CONFIG.PLAYER_COLLIDER_RADIUS,
-      );
-    }
+    this.collision.resolveSolidPenetration(
+      chunks,
+      this.position,
+      this.velocity,
+      this.position.z,
+      CONFIG.PLAYER_COLLIDER_RADIUS,
+    );
 
     this.updateSupportState(input, chunks);
     this.checkObstacleHit(chunks);
@@ -82,7 +81,7 @@ export class PlayerController {
 
     this.isGrounded = true;
     this.isAlive = true;
-    this.recoveryLocked = false;
+    this.fallMode = 'none';
     this.distanceTraveled = 0;
 
     this.velocity.set(0, 0, 0);
@@ -93,6 +92,7 @@ export class PlayerController {
       0,
       this.position,
     );
+    this.previousPosition.copy(this.position);
 
     this._state = this.buildState();
   }
@@ -135,6 +135,7 @@ export class PlayerController {
 
     this.isGrounded = false;
     this.supportSurface = null;
+    this.fallMode = 'jump';
 
     this.velocity.x = normal.x * difficulty.jumpStrength;
     this.velocity.y = normal.y * difficulty.jumpStrength;
@@ -146,7 +147,12 @@ export class PlayerController {
       return;
     }
 
-    const gravityMultiplier = this.recoveryLocked ? CONFIG.FALL_LOCK_GRAVITY_MULTIPLIER : 1;
+    const relativeHeight = this.heightRelativeToSurface(this.gravitySurface);
+    const deepGapFall =
+      this.fallMode === 'gap' &&
+      relativeHeight <= CONFIG.FALL_RECOVERY_LOCK_HEIGHT;
+    const gravityMultiplier = deepGapFall ? CONFIG.FALL_LOCK_GRAVITY_MULTIPLIER : 1;
+
     SurfaceSystem.gravityDirection(this.gravitySurface, this.gravityDir);
     this.velocity.x += this.gravityDir.x * CONFIG.GRAVITY_STRENGTH * gravityMultiplier * dt;
     this.velocity.y += this.gravityDir.y * CONFIG.GRAVITY_STRENGTH * gravityMultiplier * dt;
@@ -156,12 +162,6 @@ export class PlayerController {
   }
 
   private updateSupportState(input: InputFrame, chunks: ChunkManager): void {
-    if (this.recoveryLocked) {
-      this.isGrounded = false;
-      this.supportSurface = null;
-      return;
-    }
-
     if (this.isGrounded && this.supportSurface !== null) {
       const surface = this.supportSurface;
       const lateralRaw = SurfaceSystem.lateralFromWorld(surface, this.position.x, this.position.y);
@@ -178,6 +178,7 @@ export class PlayerController {
       if (!hasSupport || isTooFarFromSurface) {
         this.isGrounded = false;
         this.supportSurface = null;
+        this.fallMode = 'gap';
       } else {
         this.alignToSurface(surface);
         this.gravitySurface = surface;
@@ -186,14 +187,24 @@ export class PlayerController {
     }
 
     if (!this.isGrounded) {
+      const relativeHeight = this.heightRelativeToSurface(this.gravitySurface);
+      const landingLocked =
+        this.fallMode === 'gap' &&
+        relativeHeight <= CONFIG.FALL_RECOVERY_LOCK_HEIGHT;
+      if (landingLocked) {
+        return;
+      }
+
       const landed = this.collision.findLandingContact(
         chunks,
+        this.previousPosition,
         this.position,
         this.velocity,
         this.position.z,
         CONFIG.PLAYER_COLLIDER_RADIUS,
         this.gravitySurface,
         this.landingContact,
+        this.fallMode === 'gap',
       );
 
       if (landed) {
@@ -206,11 +217,13 @@ export class PlayerController {
     if (this.supportSurface === null) return false;
 
     const edge = CONFIG.TUNNEL_HALF_WIDTH - CONFIG.PLAYER_COLLIDER_RADIUS;
-    if (input.moveRight && lateral >= edge - CONFIG.SURFACE_SWITCH_EDGE_EPSILON) {
+    const intent = (input.moveRight ? 1 : 0) - (input.moveLeft ? 1 : 0);
+
+    if (intent > 0 && lateral >= edge - CONFIG.SURFACE_SWITCH_EDGE_EPSILON) {
       return this.trySwitchDirection(1, chunks);
     }
 
-    if (input.moveLeft && lateral <= -edge + CONFIG.SURFACE_SWITCH_EDGE_EPSILON) {
+    if (intent < 0 && lateral <= -edge + CONFIG.SURFACE_SWITCH_EDGE_EPSILON) {
       return this.trySwitchDirection(-1, chunks);
     }
 
@@ -246,6 +259,7 @@ export class PlayerController {
     this.supportSurface = surface;
     this.gravitySurface = surface;
     this.isGrounded = true;
+    this.fallMode = 'none';
     this.velocity.set(0, 0, 0);
     this.alignToSurface(surface);
 
@@ -268,18 +282,6 @@ export class PlayerController {
     return SurfaceSystem.distanceToSurface(surface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS;
   }
 
-  private updateRecoveryLock(): void {
-    if (this.recoveryLocked) return;
-
-    const referenceSurface = this.supportSurface ?? this.gravitySurface;
-    const relativeHeight = this.heightRelativeToSurface(referenceSurface);
-    if (relativeHeight > CONFIG.FALL_RECOVERY_LOCK_HEIGHT) return;
-
-    this.recoveryLocked = true;
-    this.isGrounded = false;
-    this.supportSurface = null;
-  }
-
   private checkObstacleHit(chunks: ChunkManager): void {
     const obstacleSurface = this.supportSurface ?? this.gravitySurface;
     const lateral = SurfaceSystem.lateralFromWorld(obstacleSurface, this.position.x, this.position.y);
@@ -297,6 +299,7 @@ export class PlayerController {
     this.isAlive = false;
     this.isGrounded = false;
     this.supportSurface = null;
+    this.fallMode = 'none';
   }
 
   private buildState(): PlayerState {

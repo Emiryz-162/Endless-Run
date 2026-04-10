@@ -46,12 +46,14 @@ export class CollisionSystem {
 
   findLandingContact(
     chunks: ChunkManager,
+    previousPosition: THREE.Vector3,
     position: THREE.Vector3,
     velocity: THREE.Vector3,
     z: number,
     radius: number,
     preferredSurface: Surface,
     out: SurfaceContact,
+    requireCrossing: boolean,
   ): boolean {
     let found = false;
     let bestDistance = Number.POSITIVE_INFINITY;
@@ -64,6 +66,14 @@ export class CollisionSystem {
       const distance = SurfaceSystem.distanceToSurface(surface, position.x, position.y);
       if (distance > radius + CONFIG.LANDING_SNAP_DISTANCE) continue;
       if (distance < radius - CONFIG.MAX_LANDING_PENETRATION) continue;
+
+      if (requireCrossing) {
+        const previousDistance = SurfaceSystem.distanceToSurface(surface, previousPosition.x, previousPosition.y);
+        const crossedIntoSupport =
+          previousDistance > radius &&
+          distance <= radius + CONFIG.LANDING_SNAP_DISTANCE;
+        if (!crossedIntoSupport) continue;
+      }
 
       const normal = SurfaceSystem.inwardNormal(surface);
       const normalVelocity = velocity.x * normal.x + velocity.y * normal.y;

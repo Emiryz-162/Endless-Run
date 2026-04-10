@@ -27,7 +27,8 @@ export class CameraController {
     // ── Target surface up-vector ──────────────────────────────────────────
     // During transition: lerp between from-surface and to-surface camera ups.
     if (state.surfaceT < 1) {
-      SurfaceSystem.lerpCamUp(state.surface, state.targetSurface, state.surfaceT, this._currentUp);
+      const t = state.surfaceT * state.surfaceT * (3 - 2 * state.surfaceT);
+      SurfaceSystem.lerpCamUp(state.surface, state.targetSurface, t, this._currentUp);
     } else {
       // Smoothly lerp current up toward target up each frame (handles settling)
       const targetUp = SurfaceSystem.camUpForSurface(state.surface);
@@ -51,10 +52,11 @@ export class CameraController {
 
     // ── LookAt target ────────────────────────────────────────────────────
     // Look slightly ahead of the player so upcoming obstacles are visible
+    const lookAhead = CONFIG.CAMERA_LOOK_AHEAD + (state.isGrounded ? 0 : CONFIG.CAMERA_AIR_LOOK_AHEAD_BONUS);
     this._lookAt.set(
       this._playerPos.x,
       this._playerPos.y,
-      this._playerPos.z - CONFIG.CAMERA_LOOK_AHEAD,  // ahead = -Z
+      this._playerPos.z - lookAhead,  // ahead = -Z
     );
 
     // camera.up must be set BEFORE lookAt for correct roll

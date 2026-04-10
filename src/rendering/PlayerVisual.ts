@@ -9,6 +9,7 @@ const MODEL_URLS = ['/assets/models/rabbit.glb', '/assets/models/low_poly_rabbit
 
 export class PlayerVisual {
   private readonly root = new THREE.Group();
+  private readonly modelAnchor = new THREE.Group();
   private readonly fallbackMesh: THREE.Mesh;
   private readonly loader = new GLTFLoader();
   private readonly _quat = new THREE.Quaternion();
@@ -16,12 +17,19 @@ export class PlayerVisual {
   private readonly _forward = new THREE.Vector3(0, 0, -1);
   private readonly _right = new THREE.Vector3(1, 0, 0);
   private readonly _basis = new THREE.Matrix4();
+  private readonly _targetScale = new THREE.Vector3(1, 1, 1);
 
   private mixer: THREE.AnimationMixer | null = null;
   private runAction: THREE.AnimationAction | null = null;
   private idleAction: THREE.AnimationAction | null = null;
   private deathAction: THREE.AnimationAction | null = null;
   private animState: AnimState = 'none';
+
+  private runPhase = 0;
+  private prevLateralOffset = 0;
+  private wasGrounded = true;
+  private landingPunch = 0;
+  private currentLean = 0;
 
   constructor(private readonly scene: THREE.Scene) {
     const geo = new THREE.BoxGeometry(
@@ -31,7 +39,10 @@ export class PlayerVisual {
     );
     const mat = new THREE.MeshLambertMaterial({ color: CONFIG.COLOR.PLAYER });
     this.fallbackMesh = new THREE.Mesh(geo, mat);
-    this.root.add(this.fallbackMesh);
+
+    this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y;
+    this.modelAnchor.add(this.fallbackMesh);
+    this.root.add(this.modelAnchor);
     this.scene.add(this.root);
 
     this.loadRabbit();
@@ -47,6 +58,7 @@ export class PlayerVisual {
     if (this.mixer) {
       this.mixer.update(dt);
     }
+    this.updateSecondaryMotion(dt, state, phase);
   }
 
   private syncRotation(surface: Surface, targetSurface: Surface, t: number): void {
@@ -57,12 +69,53 @@ export class PlayerVisual {
     }
 
     // Build a stable orientation from tunnel-forward and surface-up.
-    // This avoids wall-side flips caused by model-local axis assumptions.
     this._right.crossVectors(this._up, this._forward).normalize();
     this._up.normalize();
     this._basis.makeBasis(this._right, this._up, this._forward);
     this._quat.setFromRotationMatrix(this._basis);
     this.root.quaternion.copy(this._quat);
+  }
+
+  private updateSecondaryMotion(dt: number, state: PlayerState, phase: GamePhase): void {
+    const safeDt = Math.max(dt, 1 / 240);
+
+    if (!this.wasGrounded && state.isGrounded) {
+      this.landingPunch = 1;
+    }
+    this.wasGrounded = state.isGrounded;
+    this.landingPunch = Math.max(0, this.landingPunch - dt * 6);
+
+    const lateralVelocity = (state.lateralOffset - this.prevLateralOffset) / safeDt;
+    this.prevLateralOffset = state.lateralOffset;
+
+    const leanTarget = phase === GamePhase.PLAYING
+      ? THREE.MathUtils.clamp(-lateralVelocity * 0.018, -0.24, 0.24)
+      : 0;
+    this.currentLean += (leanTarget - this.currentLean) * Math.min(10 * dt, 1);
+    this.modelAnchor.rotation.z = this.currentLean;
+
+    if (!state.isAlive || phase === GamePhase.DEAD) {
+      this._targetScale.set(0.92, 1.05, 0.92);
+      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y - 0.05;
+    } else if (phase !== GamePhase.PLAYING) {
+      this._targetScale.set(1, 1, 1);
+      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y;
+    } else if (state.isGrounded) {
+      this.runPhase += dt * 10;
+      const stride = Math.sin(this.runPhase);
+      const bob = Math.abs(stride) * 0.05;
+      const squash = 1 - Math.abs(stride) * 0.06 - this.landingPunch * 0.1;
+      const spread = 1 + Math.abs(stride) * 0.03 + this.landingPunch * 0.06;
+
+      this._targetScale.set(spread, Math.max(0.82, squash), spread);
+      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y - bob;
+    } else {
+      const lift = THREE.MathUtils.clamp(state.jumpVelocity * 0.012, -0.12, 0.12);
+      this._targetScale.set(0.94, 1.08, 0.94);
+      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y + lift;
+    }
+
+    this.modelAnchor.scale.lerp(this._targetScale, Math.min(12 * dt, 1));
   }
 
   private loadRabbit(): void {
@@ -87,11 +140,10 @@ export class PlayerVisual {
 
         const modelPivot = new THREE.Group();
         modelPivot.rotation.y = CONFIG.PLAYER_MODEL_YAW;
-        modelPivot.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y;
         modelPivot.add(rabbit);
-        this.root.add(modelPivot);
+        this.modelAnchor.add(modelPivot);
 
-        this.root.remove(this.fallbackMesh);
+        this.modelAnchor.remove(this.fallbackMesh);
         this.disposeFallback();
 
         this.mixer = new THREE.AnimationMixer(rabbit);

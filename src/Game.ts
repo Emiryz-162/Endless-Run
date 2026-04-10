@@ -58,7 +58,7 @@ export class Game {
         break;
 
       case GamePhase.DEAD:
-        if (input.restart) {
+        if (input.restart || input.jump) {
           this.phase = GamePhase.RESTART;
         }
         break;
