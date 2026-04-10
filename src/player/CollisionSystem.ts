@@ -101,8 +101,16 @@ export class CollisionSystem {
     return chunks.checkObstacleHit(z, surface, lateral, heightAboveSurface);
   }
 
-  isKillVolume(x: number, y: number): boolean {
-    const limit = CONFIG.TUNNEL_HALF_WIDTH + CONFIG.KILL_ZONE_EXTRA_DISTANCE;
-    return Math.abs(x) > limit || Math.abs(y) > limit;
+  isKillVolume(x: number, y: number, radius: number): boolean {
+    const deadzoneOffset = CONFIG.PLAYER_MODEL_HEIGHT * CONFIG.DEADZONE_SURFACE_RABBIT_HEIGHTS;
+    const deadzonePlaneDistance = CONFIG.TUNNEL_HALF_WIDTH + deadzoneOffset;
+    const touchedDeadzone =
+      Math.abs(x) + radius >= deadzonePlaneDistance ||
+      Math.abs(y) + radius >= deadzonePlaneDistance;
+    if (touchedDeadzone) return true;
+
+    // Outer failsafe remains in place for out-of-bounds escapes.
+    const hardLimit = CONFIG.TUNNEL_HALF_WIDTH + CONFIG.KILL_ZONE_EXTRA_DISTANCE;
+    return Math.abs(x) > hardLimit || Math.abs(y) > hardLimit;
   }
 }

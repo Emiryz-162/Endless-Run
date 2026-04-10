@@ -67,7 +67,7 @@ export class PlayerController {
     this.updateSupportState(input, chunks);
     this.checkObstacleHit(chunks);
 
-    if (this.collision.isKillVolume(this.position.x, this.position.y)) {
+    if (this.collision.isKillVolume(this.position.x, this.position.y, CONFIG.PLAYER_COLLIDER_RADIUS)) {
       this.die();
     }
 
