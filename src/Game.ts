@@ -12,6 +12,7 @@ import { DeathCause, GamePhase, PlayerState } from './types';
 import { PerfSampler } from './core/PerfSampler';
 import { SurfaceSystem } from './player/SurfaceSystem';
 import { CONFIG } from './config';
+import { AudioManager } from './audio/AudioManager';
 
 // Top-level orchestrator. Owns all systems, drives the state machine.
 // Nothing outside this class wires systems together.
@@ -28,6 +29,7 @@ export class Game {
   private readonly player:     PlayerController;
   private readonly playerVisual: PlayerVisual;
   private readonly hud:        HUD;
+  private readonly audio:      AudioManager;
   private readonly perf: PerfSampler;
   private lastPlayerState: PlayerState;
   private deathSequenceTimer = 0;
@@ -44,6 +46,7 @@ export class Game {
     this.input      = new InputManager();
     this.difficulty = new DifficultyManager();
     this.hud        = new HUD();
+    this.audio      = new AudioManager();
     this.perf       = new PerfSampler();
 
     const library = new PatternLibrary();
@@ -74,6 +77,7 @@ export class Game {
 
       case GamePhase.DEAD:
         if (input.restart || input.jump) {
+          this.audio.playRestart();
           this.phase = GamePhase.RESTART;
         }
         break;
@@ -97,6 +101,7 @@ export class Game {
   }
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
+    const previousState = this.lastPlayerState;
     this.difficulty.update(dt);
     const diff = this.difficulty.params;
 
@@ -105,6 +110,7 @@ export class Game {
     this.player.advanceTransition(dt);
 
     const state = this.player.state;
+    this.playMovementSfx(previousState, state);
     this.lastPlayerState = state;
 
     // Spawn/despawn chunks based on player Z position
@@ -135,7 +141,7 @@ export class Game {
     const inward = SurfaceSystem.inwardNormal(state.surface);
     this.deathFallDirX = -inward.x;
     this.deathFallDirY = -inward.y;
-    // AUDIO HOOK: playDeathSound()
+    this.audio.playDeath(state.deathCause);
   }
 
   private tickDying(dt: number): void {
@@ -162,6 +168,7 @@ export class Game {
     }
 
     this.phase = GamePhase.DEAD;
+    this.audio.playGameOver();
     this.hud.showGameOver(Math.floor(this.lastPlayerState.distanceTraveled));
   }
 
@@ -180,6 +187,24 @@ export class Game {
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.hud.reset();
     this.camera.snap(this.player.state);
-    // AUDIO HOOK: onRestart()
+  }
+
+  private playMovementSfx(previous: PlayerState, current: PlayerState): void {
+    if (!current.isAlive) return;
+
+    const startedJump = previous.isGrounded && !current.isGrounded && current.jumpVelocity > 0.2;
+    if (startedJump) {
+      this.audio.playJump();
+    }
+
+    const landed = !previous.isGrounded && current.isGrounded;
+    if (landed) {
+      this.audio.playLand();
+    }
+
+    const startedSurfaceShift = current.surfaceT + 0.0001 < previous.surfaceT;
+    if (startedSurfaceShift) {
+      this.audio.playSurfaceShift();
+    }
   }
 }
