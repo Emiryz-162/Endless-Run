@@ -77,45 +77,51 @@ export class PlayerVisual {
   }
 
   private updateSecondaryMotion(dt: number, state: PlayerState, phase: GamePhase): void {
+    const A = CONFIG.CHARACTER_ANIM;
     const safeDt = Math.max(dt, 1 / 240);
 
     if (!this.wasGrounded && state.isGrounded) {
       this.landingPunch = 1;
     }
     this.wasGrounded = state.isGrounded;
-    this.landingPunch = Math.max(0, this.landingPunch - dt * 6);
+    this.landingPunch = Math.max(0, this.landingPunch - dt * A.LAND_PUNCH_DECAY);
 
     const lateralVelocity = (state.lateralOffset - this.prevLateralOffset) / safeDt;
     this.prevLateralOffset = state.lateralOffset;
 
     const leanTarget = phase === GamePhase.PLAYING
-      ? THREE.MathUtils.clamp(-lateralVelocity * 0.018, -0.24, 0.24)
+      ? THREE.MathUtils.clamp(-lateralVelocity * A.LEAN_FACTOR, -A.LEAN_MAX, A.LEAN_MAX)
       : 0;
-    this.currentLean += (leanTarget - this.currentLean) * Math.min(10 * dt, 1);
+    this.currentLean += (leanTarget - this.currentLean) * Math.min(A.LEAN_SMOOTH * dt, 1);
     this.modelAnchor.rotation.z = this.currentLean;
 
     if (!state.isAlive || phase === GamePhase.DEAD) {
-      this._targetScale.set(0.92, 1.05, 0.92);
-      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y - 0.05;
+      this._targetScale.set(A.DEATH_SCALE_XZ, A.DEATH_SCALE_Y, A.DEATH_SCALE_XZ);
+      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y - A.DEATH_DROP;
     } else if (phase !== GamePhase.PLAYING) {
       this._targetScale.set(1, 1, 1);
       this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y;
     } else if (state.isGrounded) {
-      this.runPhase += dt * 10;
+      this.runPhase += dt * A.RUN_PHASE_SPEED;
       const stride = Math.sin(this.runPhase);
-      const bob = Math.abs(stride) * 0.05;
-      const squash = 1 - Math.abs(stride) * 0.06 - this.landingPunch * 0.1;
-      const spread = 1 + Math.abs(stride) * 0.03 + this.landingPunch * 0.06;
+      const strideAbs = Math.abs(stride);
+      const punch = this.landingPunch;
+      const rebound = Math.sin((1 - punch) * Math.PI * 1.6) * punch * A.LAND_REBOUND;
+      const bob = strideAbs * A.RUN_BOB;
+      const squash = 1 - strideAbs * A.RUN_SQUASH - punch * A.LAND_PUNCH_SQUASH;
+      const spread = 1 + strideAbs * A.RUN_SPREAD + punch * A.LAND_PUNCH_SPREAD;
 
       this._targetScale.set(spread, Math.max(0.82, squash), spread);
-      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y - bob;
+      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y - bob + rebound;
     } else {
-      const lift = THREE.MathUtils.clamp(state.jumpVelocity * 0.012, -0.12, 0.12);
-      this._targetScale.set(0.94, 1.08, 0.94);
-      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y + lift;
+      const lift = THREE.MathUtils.clamp(state.jumpVelocity * A.AIR_LIFT_FACTOR, -A.AIR_LIFT_MAX, A.AIR_LIFT_MAX);
+      const hangT = 1 - THREE.MathUtils.clamp(Math.abs(state.jumpVelocity) / A.JUMP_HANG_VELOCITY, 0, 1);
+      const airY = A.AIR_STRETCH_Y + hangT * A.AIR_HANG_BOOST;
+      this._targetScale.set(A.AIR_STRETCH_XZ, airY, A.AIR_STRETCH_XZ);
+      this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y + lift + hangT * 0.04;
     }
 
-    this.modelAnchor.scale.lerp(this._targetScale, Math.min(12 * dt, 1));
+    this.modelAnchor.scale.lerp(this._targetScale, Math.min(A.SCALE_LERP_SPEED * dt, 1));
   }
 
   private loadRabbit(): void {
