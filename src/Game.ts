@@ -8,7 +8,7 @@ import { ChunkManager } from './world/ChunkManager';
 import { DifficultyManager } from './world/DifficultyManager';
 import { PatternLibrary } from './world/PatternLibrary';
 import { HUD } from './ui/HUD';
-import { GamePhase, PlayerState } from './types';
+import { DeathCause, GamePhase, PlayerState } from './types';
 import { PerfSampler } from './core/PerfSampler';
 import { SurfaceSystem } from './player/SurfaceSystem';
 import { CONFIG } from './config';
@@ -35,6 +35,7 @@ export class Game {
   private deathFallDirX = 0;
   private deathFallDirY = -1;
   private deathSpeedSnapshot = 0;
+  private deathShouldFall = true;
 
   constructor(canvas: HTMLCanvasElement) {
     this.loop       = new GameLoop();
@@ -129,6 +130,7 @@ export class Game {
     this.deathSequenceTimer = 0;
     this.deathFallVelocity = 0;
     this.deathSpeedSnapshot = speed;
+    this.deathShouldFall = state.deathCause !== DeathCause.OBSTACLE;
 
     const inward = SurfaceSystem.inwardNormal(state.surface);
     this.deathFallDirX = -inward.x;
@@ -140,16 +142,18 @@ export class Game {
     this.deathSequenceTimer += dt;
 
     if (this.deathSequenceTimer < CONFIG.DEATH_SEQUENCE_DURATION_SECONDS) {
-      this.deathFallVelocity = Math.min(
-        CONFIG.DEATH_FALL_MAX_SPEED,
-        this.deathFallVelocity + CONFIG.DEATH_FALL_ACCEL * dt,
-      );
+      if (this.deathShouldFall) {
+        this.deathFallVelocity = Math.min(
+          CONFIG.DEATH_FALL_MAX_SPEED,
+          this.deathFallVelocity + CONFIG.DEATH_FALL_ACCEL * dt,
+        );
 
-      this.lastPlayerState = {
-        ...this.lastPlayerState,
-        x: this.lastPlayerState.x + this.deathFallDirX * this.deathFallVelocity * dt,
-        y: this.lastPlayerState.y + this.deathFallDirY * this.deathFallVelocity * dt,
-      };
+        this.lastPlayerState = {
+          ...this.lastPlayerState,
+          x: this.lastPlayerState.x + this.deathFallDirX * this.deathFallVelocity * dt,
+          y: this.lastPlayerState.y + this.deathFallDirY * this.deathFallVelocity * dt,
+        };
+      }
 
       this.playerVisual.syncFromState(this.lastPlayerState);
       this.camera.update(dt, this.lastPlayerState);
@@ -172,6 +176,7 @@ export class Game {
     this.deathFallDirX = 0;
     this.deathFallDirY = -1;
     this.deathSpeedSnapshot = 0;
+    this.deathShouldFall = true;
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.hud.reset();
     this.camera.snap(this.player.state);

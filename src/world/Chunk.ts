@@ -62,6 +62,8 @@ export interface ChunkSharedAssets {
   backdropMats: THREE.MeshLambertMaterial[];
   mushroomFallbackGeo: THREE.CylinderGeometry;
   mushroomFallbackMat: THREE.MeshLambertMaterial;
+  treeFallbackGeo: THREE.ConeGeometry;
+  treeFallbackMat: THREE.MeshLambertMaterial;
   thornFallbackGeo: THREE.IcosahedronGeometry;
   thornFallbackMat: THREE.MeshLambertMaterial;
   railPostGeo: THREE.BoxGeometry;
@@ -101,6 +103,9 @@ interface ObstacleSlot {
   mushroomRoot: THREE.Group;
   mushroomFallback: THREE.Mesh;
   mushroomModel: THREE.Object3D | null;
+  treeRoot: THREE.Group;
+  treeFallback: THREE.Mesh;
+  treeModel: THREE.Object3D | null;
 
   thornRoot: THREE.Group;
   thornBallRoot: THREE.Group;
@@ -122,6 +127,10 @@ interface ObstacleSlot {
   mushroomHitRadius: number;
   mushroomHitHalfDepth: number;
   mushroomHitHeight: number;
+  treeScaleMul: number;
+  treeHitRadius: number;
+  treeHitHalfDepth: number;
+  treeHitHeight: number;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -133,15 +142,20 @@ export class Chunk {
   private static readonly center = new THREE.Vector3();
   private static modelsRequested = false;
   private static mushroomTemplate: THREE.Object3D | null = null;
+  private static treeTemplate: THREE.Object3D | null = null;
   private static thornTemplate: THREE.Object3D | null = null;
   private static grassDecorAssets: DecorationModelAsset[] = [];
   private static flowerDecorAsset: DecorationModelAsset | null = null;
   private static flowerAltDecorAsset: DecorationModelAsset | null = null;
   private static mushroomScale = 1;
+  private static treeScale = 1;
   private static thornScale = 1;
   private static mushroomHitRadius: number = TW * 0.25;
   private static mushroomHitHalfDepth: number = TW * 0.25;
   private static mushroomHitHeight: number = CONFIG.MUSHROOM_MODEL_HEIGHT;
+  private static treeHitRadius: number = TW * 0.28;
+  private static treeHitHalfDepth: number = TW * 0.28;
+  private static treeHitHeight: number = CONFIG.TREE_MODEL_HEIGHT;
   private static thornHitRadius: number = CONFIG.THORN_MODEL_RADIUS;
   private static thornHitHalfDepth: number = CONFIG.THORN_MODEL_RADIUS;
   private static readonly liveSlots = new Set<ObstacleSlot>();
@@ -307,6 +321,13 @@ export class Chunk {
         if (heightAboveSurface > slot.mushroomHitHeight) continue;
         if (Math.abs(lateral - slot.centerLateral) > slot.mushroomHitRadius) continue;
         if (zDelta > slot.mushroomHitHalfDepth) continue;
+        return true;
+      }
+
+      if (slot.type === ObstacleType.TREE) {
+        if (heightAboveSurface > slot.treeHitHeight) continue;
+        if (Math.abs(lateral - slot.centerLateral) > slot.treeHitRadius) continue;
+        if (zDelta > slot.treeHitHalfDepth) continue;
         return true;
       }
 
@@ -530,6 +551,11 @@ export class Chunk {
     mushroomFallback.visible = true;
     mushroomRoot.add(mushroomFallback);
 
+    const treeRoot = new THREE.Group();
+    const treeFallback = new THREE.Mesh(this.assets.treeFallbackGeo, this.assets.treeFallbackMat);
+    treeFallback.visible = true;
+    treeRoot.add(treeFallback);
+
     const thornRoot = new THREE.Group();
     const thornBallRoot = new THREE.Group();
     const thornFallback = new THREE.Mesh(this.assets.thornFallbackGeo, this.assets.thornFallbackMat);
@@ -542,7 +568,7 @@ export class Chunk {
 
     thornRoot.add(railLeftPost, railRightPost, railLine, thornBallRoot);
 
-    root.add(mushroomRoot, thornRoot);
+    root.add(mushroomRoot, treeRoot, thornRoot);
     root.visible = false;
 
     return {
@@ -550,6 +576,9 @@ export class Chunk {
       mushroomRoot,
       mushroomFallback,
       mushroomModel: null,
+      treeRoot,
+      treeFallback,
+      treeModel: null,
       thornRoot,
       thornBallRoot,
       thornFallback,
@@ -569,6 +598,10 @@ export class Chunk {
       mushroomHitRadius: Chunk.mushroomHitRadius,
       mushroomHitHalfDepth: Chunk.mushroomHitHalfDepth,
       mushroomHitHeight: Chunk.mushroomHitHeight,
+      treeScaleMul: 1,
+      treeHitRadius: Chunk.treeHitRadius,
+      treeHitHalfDepth: Chunk.treeHitHalfDepth,
+      treeHitHeight: Chunk.treeHitHeight,
     };
   }
 
@@ -576,6 +609,7 @@ export class Chunk {
     slot.type = -1;
     slot.root.visible = false;
     slot.mushroomRoot.visible = false;
+    slot.treeRoot.visible = false;
     slot.thornRoot.visible = false;
   }
 
@@ -596,13 +630,24 @@ export class Chunk {
 
     if (type === ObstacleType.THORN_BALL_RAIL) {
       slot.mushroomRoot.visible = false;
+      slot.treeRoot.visible = false;
       slot.thornRoot.visible = true;
       this.configureThornMotion(slot, obstacleSlotIdx);
       this.updateThornMotion(slot, 0);
       return;
     }
 
+    if (type === ObstacleType.TREE) {
+      slot.thornRoot.visible = false;
+      slot.mushroomRoot.visible = false;
+      slot.treeRoot.visible = true;
+      this.configureTree(slot, obstacleSlotIdx);
+      this.placeSurfaceObject(slot.treeRoot, surface, lateral, localZ, SLAB + 0.01);
+      return;
+    }
+
     slot.thornRoot.visible = false;
+    slot.treeRoot.visible = false;
     slot.mushroomRoot.visible = true;
     this.configureMushroom(slot, obstacleSlotIdx);
     this.placeSurfaceObject(slot.mushroomRoot, surface, lateral, localZ, SLAB + 0.01);
@@ -615,6 +660,15 @@ export class Chunk {
     slot.mushroomScaleMul = minScale + (maxScale - minScale) * scaleRnd;
     slot.mushroomRoot.scale.setScalar(slot.mushroomScaleMul);
     this.refreshMushroomHitMetrics(slot);
+  }
+
+  private configureTree(slot: ObstacleSlot, obstacleSlotIdx: number): void {
+    const scaleRnd = this.obstacleRand01(obstacleSlotIdx, 0x51633e2d);
+    const minScale = CONFIG.TREE_SCALE_VARIATION_MIN;
+    const maxScale = CONFIG.TREE_SCALE_VARIATION_MAX;
+    slot.treeScaleMul = minScale + (maxScale - minScale) * scaleRnd;
+    slot.treeRoot.scale.setScalar(slot.treeScaleMul);
+    this.refreshTreeHitMetrics(slot);
   }
 
   private obstacleRand01(obstacleSlotIdx: number, salt: number): number {
@@ -642,6 +696,12 @@ export class Chunk {
     slot.mushroomHitRadius = Math.max(0.1, Chunk.mushroomHitRadius * slot.mushroomScaleMul);
     slot.mushroomHitHalfDepth = Math.max(0.1, Chunk.mushroomHitHalfDepth * slot.mushroomScaleMul);
     slot.mushroomHitHeight = Math.max(0.15, Chunk.mushroomHitHeight * slot.mushroomScaleMul);
+  }
+
+  private refreshTreeHitMetrics(slot: ObstacleSlot): void {
+    slot.treeHitRadius = Math.max(0.15, Chunk.treeHitRadius * slot.treeScaleMul);
+    slot.treeHitHalfDepth = Math.max(0.15, Chunk.treeHitHalfDepth * slot.treeScaleMul);
+    slot.treeHitHeight = Math.max(0.2, Chunk.treeHitHeight * slot.treeScaleMul);
   }
 
   private configureThornMotion(slot: ObstacleSlot, obstacleSlotIdx: number): void {
@@ -804,6 +864,34 @@ export class Chunk {
     );
 
     this.loader.load(
+      '/assets/models/low_poly_tree.glb',
+      (gltf) => {
+        this.treeTemplate = gltf.scene;
+        this.bounds.setFromObject(gltf.scene);
+        this.bounds.getSize(this.size);
+        const sourceHeight = Math.max(this.size.y, 0.0001);
+        this.treeScale = CONFIG.TREE_MODEL_HEIGHT / sourceHeight;
+        Chunk.treeHitRadius = Math.max(
+          0.14,
+          (this.size.x * this.treeScale) * 0.5 * CONFIG.TREE_HIT_RADIUS_MULTIPLIER,
+        );
+        Chunk.treeHitHalfDepth = Math.max(
+          0.14,
+          (this.size.z * this.treeScale) * 0.5 * CONFIG.TREE_HIT_DEPTH_MULTIPLIER,
+        );
+        Chunk.treeHitHeight = Math.max(
+          0.2,
+          this.size.y * this.treeScale * CONFIG.TREE_HIT_HEIGHT_MULTIPLIER,
+        );
+        this.syncModelsToSlots();
+      },
+      undefined,
+      (err) => {
+        console.warn('[Chunk] Tree model load failed, using fallback.', err);
+      },
+    );
+
+    this.loader.load(
       '/assets/models/thorn_ball.glb',
       (gltf) => {
         this.thornTemplate = gltf.scene;
@@ -894,6 +982,9 @@ export class Chunk {
       slot.mushroomHitRadius = Math.max(0.1, Chunk.mushroomHitRadius * slot.mushroomScaleMul);
       slot.mushroomHitHalfDepth = Math.max(0.1, Chunk.mushroomHitHalfDepth * slot.mushroomScaleMul);
       slot.mushroomHitHeight = Math.max(0.15, Chunk.mushroomHitHeight * slot.mushroomScaleMul);
+      slot.treeHitRadius = Math.max(0.15, Chunk.treeHitRadius * slot.treeScaleMul);
+      slot.treeHitHalfDepth = Math.max(0.15, Chunk.treeHitHalfDepth * slot.treeScaleMul);
+      slot.treeHitHeight = Math.max(0.2, Chunk.treeHitHeight * slot.treeScaleMul);
     }
   }
 
@@ -1097,6 +1188,20 @@ export class Chunk {
       slot.mushroomFallback.visible = false;
     }
 
+    if (this.treeTemplate && slot.treeModel === null) {
+      const clone = this.treeTemplate.clone(true);
+      clone.scale.setScalar(this.treeScale);
+      this.bounds.setFromObject(clone);
+      this.bounds.getCenter(this.center);
+      // Keep tree base on the surface while centering lateral/depth axes.
+      clone.position.x -= this.center.x;
+      clone.position.z -= this.center.z;
+      clone.position.y -= this.bounds.min.y;
+      slot.treeRoot.add(clone);
+      slot.treeModel = clone;
+      slot.treeFallback.visible = false;
+    }
+
     if (this.thornTemplate && slot.thornModel === null) {
       const clone = this.thornTemplate.clone(true);
       clone.scale.setScalar(this.thornScale);
@@ -1197,6 +1302,9 @@ export class Chunk {
     const mushroomFallbackGeo = new THREE.CylinderGeometry(TW * 0.16, TW * 0.23, CONFIG.MUSHROOM_MODEL_HEIGHT, 8);
     const mushroomFallbackMat = new THREE.MeshLambertMaterial({ color: 0xb75e3a });
 
+    const treeFallbackGeo = new THREE.ConeGeometry(TW * 0.34, CONFIG.TREE_MODEL_HEIGHT, 8);
+    const treeFallbackMat = new THREE.MeshLambertMaterial({ color: 0x3f8f4e });
+
     const thornFallbackGeo = new THREE.IcosahedronGeometry(CONFIG.THORN_MODEL_RADIUS, 1);
     const thornFallbackMat = new THREE.MeshLambertMaterial({ color: CONFIG.COLOR.OBSTACLE });
 
@@ -1238,6 +1346,8 @@ export class Chunk {
       backdropMats,
       mushroomFallbackGeo,
       mushroomFallbackMat,
+      treeFallbackGeo,
+      treeFallbackMat,
       thornFallbackGeo,
       thornFallbackMat,
       railPostGeo,

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DifficultyParams, InputFrame, PlayerState, Surface } from '../types';
+import { DeathCause, DifficultyParams, InputFrame, PlayerState, Surface } from '../types';
 import { CONFIG } from '../config';
 import { ChunkManager } from '../world/ChunkManager';
 import { CollisionSystem, SurfaceContact } from './CollisionSystem';
@@ -15,6 +15,7 @@ export class PlayerController {
 
   private isGrounded = true;
   private isAlive = true;
+  private deathCause: DeathCause = DeathCause.NONE;
   private fallMode: 'none' | 'jump' | 'gap' = 'none';
   private gapFallCommitted = false;
   private distanceTraveled = 0;
@@ -61,7 +62,7 @@ export class PlayerController {
       this.position.y,
       CONFIG.PLAYER_COLLIDER_RADIUS,
     )) {
-      this.die();
+      this.die(DeathCause.FALL);
       this._state = this.buildState();
       return;
     }
@@ -80,7 +81,7 @@ export class PlayerController {
     this.checkObstacleHit(chunks);
 
     if (this.collision.isKillVolume(this.position.x, this.position.y, CONFIG.PLAYER_COLLIDER_RADIUS)) {
-      this.die();
+      this.die(DeathCause.FALL);
     }
 
     this._state = this.buildState();
@@ -99,6 +100,7 @@ export class PlayerController {
 
     this.isGrounded = true;
     this.isAlive = true;
+    this.deathCause = DeathCause.NONE;
     this.fallMode = 'none';
     this.gapFallCommitted = false;
     this.distanceTraveled = 0;
@@ -336,12 +338,15 @@ export class PlayerController {
     );
 
     if (this.collision.checkObstacle(chunks, this.position.z, obstacleSurface, lateral, heightAboveSurface)) {
-      this.die();
+      this.die(DeathCause.OBSTACLE);
     }
   }
 
-  private die(): void {
+  private die(cause: DeathCause): void {
+    if (!this.isAlive) return;
+
     this.isAlive = false;
+    this.deathCause = cause;
     this.isGrounded = false;
     this.supportSurface = null;
     this.fallMode = 'none';
@@ -380,6 +385,7 @@ export class PlayerController {
       isGrounded: this.isGrounded,
       isAlive: this.isAlive,
       distanceTraveled: this.distanceTraveled,
+      deathCause: this.deathCause,
     };
   }
 }

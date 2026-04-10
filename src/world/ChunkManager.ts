@@ -603,6 +603,8 @@ export class ChunkManager {
 
     const G = CONFIG.GENERATION;
     const mushroomChance = lerp(G.MUSHROOM_CHANCE_MIN, G.MUSHROOM_CHANCE_MAX, difficulty.level);
+    const treeToMushroomRatio = Math.max(0, G.TREE_TO_MUSHROOM_RATIO);
+    const treeShareWithinGrounded = treeToMushroomRatio / (1 + treeToMushroomRatio);
 
     let thornProgress = 0;
     if (difficulty.level > G.THORN_UNLOCK_LEVEL) {
@@ -639,6 +641,8 @@ export class ChunkManager {
 
         if (thornProgress > 0 && rng() < thornChance) {
           tile.obstacleType = ObstacleType.THORN_BALL_RAIL;
+        } else if (rng() < treeShareWithinGrounded) {
+          tile.obstacleType = ObstacleType.TREE;
         } else {
           tile.obstacleType = ObstacleType.MUSHROOM;
         }

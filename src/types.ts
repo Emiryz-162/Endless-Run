@@ -18,6 +18,13 @@ export const enum GamePhase {
 export const enum ObstacleType {
   MUSHROOM = 0,
   THORN_BALL_RAIL = 1,
+  TREE = 2,
+}
+
+export const enum DeathCause {
+  NONE = 'none',
+  OBSTACLE = 'obstacle',
+  FALL = 'fall',
 }
 
 // ─── Difficulty Parameters ─────────────────────────────────────────────────
@@ -72,6 +79,7 @@ export interface PlayerState {
   // Game state
   isAlive:          boolean;
   distanceTraveled: number;  // world units
+  deathCause:       DeathCause;
 }
 
 // ─── Input Frame ───────────────────────────────────────────────────────────
