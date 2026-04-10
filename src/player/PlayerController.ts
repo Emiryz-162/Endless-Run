@@ -15,6 +15,7 @@ export class PlayerController {
 
   private isGrounded = true;
   private isAlive = true;
+  private recoveryLocked = false;
   private distanceTraveled = 0;
 
   private readonly position = new THREE.Vector3();
@@ -46,14 +47,17 @@ export class PlayerController {
     this.applyLateralControl(dt, input, difficulty);
     this.tryJump(input, difficulty);
     this.integratePhysics(dt);
+    this.updateRecoveryLock();
 
-    this.collision.resolveSolidPenetration(
-      chunks,
-      this.position,
-      this.velocity,
-      this.position.z,
-      CONFIG.PLAYER_COLLIDER_RADIUS,
-    );
+    if (!this.recoveryLocked) {
+      this.collision.resolveSolidPenetration(
+        chunks,
+        this.position,
+        this.velocity,
+        this.position.z,
+        CONFIG.PLAYER_COLLIDER_RADIUS,
+      );
+    }
 
     this.updateSupportState(input, chunks);
     this.checkObstacleHit(chunks);
@@ -78,6 +82,7 @@ export class PlayerController {
 
     this.isGrounded = true;
     this.isAlive = true;
+    this.recoveryLocked = false;
     this.distanceTraveled = 0;
 
     this.velocity.set(0, 0, 0);
@@ -141,15 +146,22 @@ export class PlayerController {
       return;
     }
 
+    const gravityMultiplier = this.recoveryLocked ? CONFIG.FALL_LOCK_GRAVITY_MULTIPLIER : 1;
     SurfaceSystem.gravityDirection(this.gravitySurface, this.gravityDir);
-    this.velocity.x += this.gravityDir.x * CONFIG.GRAVITY_STRENGTH * dt;
-    this.velocity.y += this.gravityDir.y * CONFIG.GRAVITY_STRENGTH * dt;
+    this.velocity.x += this.gravityDir.x * CONFIG.GRAVITY_STRENGTH * gravityMultiplier * dt;
+    this.velocity.y += this.gravityDir.y * CONFIG.GRAVITY_STRENGTH * gravityMultiplier * dt;
 
     this.position.x += this.velocity.x * dt;
     this.position.y += this.velocity.y * dt;
   }
 
   private updateSupportState(input: InputFrame, chunks: ChunkManager): void {
+    if (this.recoveryLocked) {
+      this.isGrounded = false;
+      this.supportSurface = null;
+      return;
+    }
+
     if (this.isGrounded && this.supportSurface !== null) {
       const surface = this.supportSurface;
       const lateralRaw = SurfaceSystem.lateralFromWorld(surface, this.position.x, this.position.y);
@@ -250,6 +262,22 @@ export class PlayerController {
     const normal = SurfaceSystem.inwardNormal(surface);
     this.position.x += normal.x * correction;
     this.position.y += normal.y * correction;
+  }
+
+  private heightRelativeToSurface(surface: Surface): number {
+    return SurfaceSystem.distanceToSurface(surface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS;
+  }
+
+  private updateRecoveryLock(): void {
+    if (this.recoveryLocked) return;
+
+    const referenceSurface = this.supportSurface ?? this.gravitySurface;
+    const relativeHeight = this.heightRelativeToSurface(referenceSurface);
+    if (relativeHeight > CONFIG.FALL_RECOVERY_LOCK_HEIGHT) return;
+
+    this.recoveryLocked = true;
+    this.isGrounded = false;
+    this.supportSurface = null;
   }
 
   private checkObstacleHit(chunks: ChunkManager): void {

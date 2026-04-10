@@ -63,6 +63,7 @@ export class CollisionSystem {
 
       const distance = SurfaceSystem.distanceToSurface(surface, position.x, position.y);
       if (distance > radius + CONFIG.LANDING_SNAP_DISTANCE) continue;
+      if (distance < radius - CONFIG.MAX_LANDING_PENETRATION) continue;
 
       const normal = SurfaceSystem.inwardNormal(surface);
       const normalVelocity = velocity.x * normal.x + velocity.y * normal.y;
