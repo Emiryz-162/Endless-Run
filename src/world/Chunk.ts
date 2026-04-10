@@ -127,6 +127,9 @@ export class Chunk {
     for (let s = 0; s < 4; s++) {
       const mesh = new THREE.InstancedMesh(this.assets.tileGeo, this.assets.tileMats[s], N);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      // PERF/ROBUSTNESS: Instanced bounds can be conservative and clip edge strips.
+      // Disable frustum culling to prevent missing tiles on side walls.
+      mesh.frustumCulled = false;
       for (let t = 0; t < N; t++) {
         mesh.setMatrixAt(t, this.tileHiddenMatrix);
       }
