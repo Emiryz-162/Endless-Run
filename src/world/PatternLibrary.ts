@@ -1,236 +1,118 @@
-import { TileData, Surface } from '../types';
+import { TileData, Surface, ObstacleType } from '../types';
 import { CONFIG } from '../config';
 
 const N = CONFIG.TILES_PER_CHUNK;
 
-// ─── Pattern Definition ────────────────────────────────────────────────────
 export interface Pattern {
-  name:       string;
-  minLevel:   number;
+  name: string;
+  minLevel: number;
   forceShift: Surface | -1;
-  // [FLOOR tiles, RIGHT tiles, CEILING tiles, LEFT tiles]
-  // Each array has N entries (lateral strips). true=solid, false=gap.
-  surfaces:   [TileData[], TileData[], TileData[], TileData[]];
+  surfaces: [TileData[], TileData[], TileData[], TileData[]];
 }
 
-// ─── Tile Helpers ──────────────────────────────────────────────────────────
-function solid(obs = -1): TileData { return { hasTile: true,  obstacleType: obs }; }
-function gap():          TileData { return { hasTile: false, obstacleType: -1  }; }
+function solid(obstacleType = -1): TileData {
+  return { hasTile: true, obstacleType };
+}
 
-// Full solid row (N strips, no gaps)
+function gap(): TileData {
+  return { hasTile: false, obstacleType: -1 };
+}
+
 function solidRow(): TileData[] {
   return Array.from({ length: N }, () => solid());
 }
 
-// Full gap row (no surface present on this wall)
 function gapRow(): TileData[] {
   return Array.from({ length: N }, () => gap());
 }
 
-// Solid row with specific strip indices replaced by gaps
-function withGaps(gapIdxs: number[]): TileData[] {
-  return Array.from({ length: N }, (_, i) => gapIdxs.includes(i) ? gap() : solid());
+function withGaps(indices: number[]): TileData[] {
+  return Array.from({ length: N }, (_, i) => (indices.includes(i) ? gap() : solid()));
 }
 
-// Solid row with obstacles at specific strip indices
-function withObs(obsIdxs: number[]): TileData[] {
-  return Array.from({ length: N }, (_, i) => obsIdxs.includes(i) ? solid(0) : solid());
+function withObstacles(indices: number[], type: ObstacleType): TileData[] {
+  return Array.from({ length: N }, (_, i) => (indices.includes(i) ? solid(type) : solid()));
 }
 
-// Only center strips solid (narrow corridor feel)
-function narrowPath(leftEdge: number, rightEdge: number): TileData[] {
-  return Array.from({ length: N }, (_, i) =>
-    (i >= leftEdge && i <= rightEdge) ? solid() : gap()
-  );
+function narrowPath(left: number, right: number): TileData[] {
+  return Array.from({ length: N }, (_, i) => (i >= left && i <= right ? solid() : gap()));
 }
 
-// ─── Pattern Library ───────────────────────────────────────────────────────
-// Design philosophy:
-//   - All 4 surfaces have tiles in basic patterns so player can freely shift.
-//   - Gaps force the player to move laterally or shift to another surface.
-//   - "Forced shift" patterns remove an entire surface to redirect the player.
-//   - Difficulty increases gap/obstacle density and forces more surface changes.
+const C = Math.floor(N / 2);
+const L = Math.max(0, C - 1);
+const R = Math.min(N - 1, C + 1);
 
 export const PATTERNS: Readonly<Pattern[]> = [
-
-  // ── EASY — all 4 surfaces open ───────────────────────────────────────────
-
   {
     name: 'OPEN',
-    minLevel: 0.0,
+    minLevel: 0,
     forceShift: -1,
     surfaces: [solidRow(), solidRow(), solidRow(), solidRow()],
   },
-
   {
-    name: 'FLOOR_OBS_EASY',
-    minLevel: 0.0,
-    forceShift: -1,
-    surfaces: [
-      withObs([2, 7]),  // 2 obstacles on floor — easy to dodge
-      solidRow(),
-      solidRow(),
-      solidRow(),
-    ],
-  },
-
-  {
-    name: 'FLOOR_GAP_CENTER',
+    name: 'FLOOR_MUSHROOM_EASY',
     minLevel: 0.05,
     forceShift: -1,
     surfaces: [
-      withGaps([4, 5]),  // center gap on floor — go left or right, or shift to wall
+      withObstacles([C], ObstacleType.MUSHROOM),
       solidRow(),
       solidRow(),
       solidRow(),
     ],
   },
-
+  {
+    name: 'FLOOR_GAP_CENTER',
+    minLevel: 0.1,
+    forceShift: -1,
+    surfaces: [withGaps([C]), solidRow(), solidRow(), solidRow()],
+  },
   {
     name: 'FLOOR_SIDE_GAPS',
-    minLevel: 0.08,
+    minLevel: 0.14,
+    forceShift: -1,
+    surfaces: [withGaps([0, N - 1]), solidRow(), solidRow(), solidRow()],
+  },
+  {
+    name: 'FLOOR_SLALOM',
+    minLevel: 0.2,
     forceShift: -1,
     surfaces: [
-      withGaps([0, 1, 8, 9]),  // edge gaps — stay center on floor or shift
+      withObstacles([L, R], ObstacleType.MUSHROOM),
       solidRow(),
       solidRow(),
       solidRow(),
     ],
   },
-
-  // ── MEDIUM — gaps + obstacles, walls still available ──────────────────────
-
   {
-    name: 'FLOOR_ZIGZAG',
-    minLevel: 0.12,
-    forceShift: -1,
-    surfaces: [
-      Array.from({ length: N }, (_, i) => i % 3 === 1 ? gap() : solid()), // every 3rd strip is a gap
-      solidRow(),
-      solidRow(),
-      solidRow(),
-    ],
-  },
-
-  {
-    name: 'FLOOR_OBS_SLALOM',
-    minLevel: 0.15,
-    forceShift: -1,
-    surfaces: [
-      withObs([1, 4, 7]),  // 3 obstacles spaced across floor
-      solidRow(),
-      solidRow(),
-      solidRow(),
-    ],
-  },
-
-  {
-    name: 'FLOOR_NARROW',
-    minLevel: 0.18,
-    forceShift: -1,
-    surfaces: [
-      narrowPath(3, 6),   // only center 4 strips safe on floor
-      solidRow(),
-      solidRow(),
-      solidRow(),
-    ],
-  },
-
-  {
-    name: 'FLOOR_DOUBLE_GAP',
-    minLevel: 0.22,
-    forceShift: -1,
-    surfaces: [
-      withGaps([3, 4, 6, 7]),   // two gaps — need precise lateral routing
-      solidRow(),
-      solidRow(),
-      solidRow(),
-    ],
-  },
-
-  {
-    name: 'MULTI_OBS',
-    minLevel: 0.28,
-    forceShift: -1,
-    surfaces: [
-      withObs([0, 3, 6, 9]),   // dense obstacles on floor
-      withObs([2, 7]),          // light obstacles on right wall
-      solidRow(),
-      solidRow(),
-    ],
-  },
-
-  // ── SURFACE SHIFT NEEDED (minLevel 0.3+) ───────────────────────────────
-  // These patterns make one surface dangerous to force the player to shift.
-
-  {
-    name: 'FLOOR_MOSTLY_GONE',
-    minLevel: 0.30,
-    forceShift: -1,
-    surfaces: [
-      narrowPath(0, 1),   // only left 2 strips on floor — very narrow or shift
-      solidRow(),
-      solidRow(),
-      solidRow(),
-    ],
-  },
-
-  {
-    name: 'FORCE_RIGHT',
-    minLevel: 0.35,
-    forceShift: Surface.RIGHT,
-    surfaces: [
-      gapRow(),           // FLOOR: completely gone — must shift
-      solidRow(),         // RIGHT: fully safe landing zone
-      solidRow(),
-      solidRow(),
-    ],
-  },
-
-  {
-    name: 'FORCE_LEFT',
-    minLevel: 0.35,
-    forceShift: Surface.LEFT,
-    surfaces: [
-      gapRow(),           // FLOOR: gone
-      solidRow(),
-      solidRow(),
-      solidRow(),         // LEFT: safe
-    ],
-  },
-
-  {
-    name: 'FORCE_CEILING',
-    minLevel: 0.40,
-    forceShift: Surface.CEILING,
-    surfaces: [
-      gapRow(),           // FLOOR: gone
-      gapRow(),           // RIGHT: gone
-      solidRow(),         // CEILING: safe
-      solidRow(),
-    ],
-  },
-
-  {
-    name: 'RIGHT_WALL_GAUNTLET',
-    minLevel: 0.45,
+    name: 'FORCE_RIGHT_THORN',
+    minLevel: 0.32,
     forceShift: Surface.RIGHT,
     surfaces: [
       gapRow(),
-      withObs([2, 5, 8]),  // RIGHT has obstacles to dodge while wall-running
+      withObstacles([L, R], ObstacleType.THORN_BALL_RAIL),
       solidRow(),
       solidRow(),
     ],
   },
-
   {
-    name: 'FLOOR_NARROW_OBS',
-    minLevel: 0.50,
+    name: 'FORCE_LEFT_THORN',
+    minLevel: 0.36,
+    forceShift: Surface.LEFT,
+    surfaces: [
+      gapRow(),
+      solidRow(),
+      solidRow(),
+      withObstacles([L, R], ObstacleType.THORN_BALL_RAIL),
+    ],
+  },
+  {
+    name: 'FLOOR_NARROW_MUSHROOM',
+    minLevel: 0.42,
     forceShift: -1,
     surfaces: [
       Array.from({ length: N }, (_, i) => {
-        if (i < 2 || i > 7) return gap();
-        if (i === 4) return solid(0);  // obstacle in center of narrow path
+        if (i < L || i > R) return gap();
+        if (i === C) return solid(ObstacleType.MUSHROOM);
         return solid();
       }),
       solidRow(),
@@ -238,75 +120,55 @@ export const PATTERNS: Readonly<Pattern[]> = [
       solidRow(),
     ],
   },
-
-  // ── HARD (minLevel 0.55+) ─────────────────────────────────────────────────
-
   {
-    name: 'TWO_SURFACES_GAPPED',
-    minLevel: 0.55,
-    forceShift: Surface.CEILING,
+    name: 'RIGHT_WALL_THORN_GAUNTLET',
+    minLevel: 0.5,
+    forceShift: Surface.RIGHT,
     surfaces: [
       gapRow(),
-      gapRow(),            // both floor and right wall gone — must go ceiling or left
+      withObstacles([L, C, R], ObstacleType.THORN_BALL_RAIL),
       solidRow(),
       solidRow(),
     ],
   },
-
   {
-    name: 'CEILING_NARROW',
-    minLevel: 0.60,
+    name: 'CEILING_ESCAPE',
+    minLevel: 0.56,
     forceShift: Surface.CEILING,
     surfaces: [
       gapRow(),
       gapRow(),
-      narrowPath(2, 7),   // ceiling only, narrow corridor
-      gapRow(),
+      narrowPath(L, R),
+      withObstacles([C], ObstacleType.MUSHROOM),
     ],
   },
-
   {
-    name: 'DENSE_ALL_SURFACES',
+    name: 'DENSE_MIX',
     minLevel: 0.65,
     forceShift: -1,
     surfaces: [
-      withObs([1, 4, 7]),
-      withObs([2, 6]),
-      withObs([3, 7]),
-      withObs([1, 5]),
-    ],
-  },
-
-  {
-    name: 'SPLIT_CHOICE',
-    minLevel: 0.70,
-    forceShift: -1,
-    surfaces: [
-      narrowPath(0, 3),    // left half of floor
-      narrowPath(6, 9),    // right half of right wall
-      solidRow(),
-      solidRow(),
+      withObstacles([L, R], ObstacleType.MUSHROOM),
+      withObstacles([C], ObstacleType.THORN_BALL_RAIL),
+      withObstacles([L], ObstacleType.MUSHROOM),
+      withObstacles([R], ObstacleType.THORN_BALL_RAIL),
     ],
   },
 ];
 
-// ─── Pattern Selector ──────────────────────────────────────────────────────
 export class PatternLibrary {
-  // For each difficulty bucket 0..9, pre-filter eligible patterns
   private readonly buckets: Pattern[][] = [];
 
   constructor() {
     for (let b = 0; b < 10; b++) {
       const maxLevel = (b + 1) / 10;
-      this.buckets[b] = PATTERNS.filter(p => p.minLevel <= maxLevel);
+      this.buckets[b] = PATTERNS.filter((p) => p.minLevel <= maxLevel);
     }
   }
 
-  // rng: a 0..1 random number (can be seeded for determinism)
   getPattern(level: number, rng: number): Pattern {
     const bucket = Math.min(Math.floor(level * 10), 9);
-    const pool   = this.buckets[bucket];
-    const idx    = Math.floor(rng * pool.length);
+    const pool = this.buckets[bucket];
+    const idx = Math.floor(rng * pool.length);
     return pool[Math.max(0, Math.min(pool.length - 1, idx))];
   }
 }

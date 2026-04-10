@@ -29,6 +29,7 @@ export class Renderer {
       antialias: false,  // PERF: always disabled for mobile stability
       powerPreference: 'high-performance',
     });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.PIXEL_RATIO_MAX));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = false;  // PERF: no shadows

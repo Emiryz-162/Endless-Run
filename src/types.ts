@@ -14,6 +14,11 @@ export const enum GamePhase {
   RESTART  = 'restart',
 }
 
+export const enum ObstacleType {
+  MUSHROOM = 0,
+  THORN_BALL_RAIL = 1,
+}
+
 // ─── Difficulty Parameters ─────────────────────────────────────────────────
 // Produced fresh each frame by DifficultyManager. Consumed by multiple systems.
 export interface DifficultyParams {
@@ -30,7 +35,7 @@ export interface DifficultyParams {
 // Represents one tile slot on one surface of a chunk.
 export interface TileData {
   hasTile:      boolean;   // false = gap (void)
-  obstacleType: number;    // -1 = no obstacle; >=0 = obstacle type index
+  obstacleType: number;    // -1 = no obstacle; >=0 = ObstacleType index
 }
 
 // ─── Chunk Data ────────────────────────────────────────────────────────────

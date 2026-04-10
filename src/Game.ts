@@ -96,7 +96,7 @@ export class Game {
     this.lastPlayerState = state;
 
     // Spawn/despawn chunks based on player Z position
-    this.chunks.update(state.z, diff);
+    this.chunks.update(state.z, diff, dt);
 
     // Sync player visual transform/orientation
     this.playerVisual.syncFromState(state);
