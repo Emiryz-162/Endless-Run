@@ -330,15 +330,19 @@ export class PlayerController {
   }
 
   private checkObstacleHit(chunks: ChunkManager): void {
-    const obstacleSurface = this.supportSurface ?? this.gravitySurface;
-    const lateral = SurfaceSystem.lateralFromWorld(obstacleSurface, this.position.x, this.position.y);
-    const heightAboveSurface = Math.max(
-      0,
-      SurfaceSystem.distanceToSurface(obstacleSurface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS,
-    );
+    // Check all tunnel surfaces so obstacles on adjacent/opposite surfaces can also collide.
+    for (let s = 0; s < 4; s++) {
+      const obstacleSurface = s as Surface;
+      const lateral = SurfaceSystem.lateralFromWorld(obstacleSurface, this.position.x, this.position.y);
+      const heightAboveSurface = Math.max(
+        0,
+        SurfaceSystem.distanceToSurface(obstacleSurface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS,
+      );
 
-    if (this.collision.checkObstacle(chunks, this.position.z, obstacleSurface, lateral, heightAboveSurface)) {
-      this.die(DeathCause.OBSTACLE);
+      if (this.collision.checkObstacle(chunks, this.position.z, obstacleSurface, lateral, heightAboveSurface)) {
+        this.die(DeathCause.OBSTACLE);
+        return;
+      }
     }
   }
 
