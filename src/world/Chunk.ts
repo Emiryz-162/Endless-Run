@@ -193,6 +193,10 @@ export class Chunk {
     }
   }
 
+  setRenderVisible(visible: boolean): void {
+    this.group.visible = visible;
+  }
+
   hasObstacleHit(surface: Surface, worldZ: number, lateral: number, heightAboveSurface: number): boolean {
     if (!this.isActive) return false;
 
