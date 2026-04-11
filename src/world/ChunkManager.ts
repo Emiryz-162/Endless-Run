@@ -85,7 +85,7 @@ export class ChunkManager {
     this.despawnBehind(playerZ);
 
     for (const chunk of this.active) {
-      chunk.updateObstacles(this.elapsedTime);
+      chunk.updateObstacles(this.elapsedTime, dt);
     }
   }
 
@@ -206,7 +206,7 @@ export class ChunkManager {
     };
 
     for (let i = 0; i < CONFIG.CHUNKS_AHEAD + 1; i++) {
-      this.spawnChunk(startParams);
+      this.spawnChunk(startParams, false);
     }
   }
 
@@ -216,11 +216,11 @@ export class ChunkManager {
     const targetFrontZ = playerZ - CONFIG.CHUNKS_AHEAD * CONFIG.CHUNK_LENGTH;
 
     if (frontZ > targetFrontZ) {
-      this.spawnChunk(difficulty);
+      this.spawnChunk(difficulty, true);
     }
   }
 
-  private spawnChunk(difficulty: DifficultyParams): void {
+  private spawnChunk(difficulty: DifficultyParams, fadeIn: boolean): void {
     const chunk = this.pool.acquire();
     if (!chunk) {
       console.warn('[ChunkManager] Pool exhausted, skipping chunk spawn.');
@@ -233,9 +233,9 @@ export class ChunkManager {
         : (this.active[this.active.length - 1]?.worldZ ?? 0) - CONFIG.CHUNK_LENGTH;
 
     const data = this.generateChunkData(this.nextIndex, difficulty);
-    chunk.activate(data, worldZ, this.scene);
+    chunk.activate(data, worldZ, this.scene, fadeIn);
     chunk.setObstacleRevealEnabled(this.obstacleRevealEnabled);
-    chunk.updateObstacles(this.elapsedTime);
+    chunk.updateObstacles(this.elapsedTime, 0);
     this.active.push(chunk);
     this.nextIndex++;
   }

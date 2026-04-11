@@ -16,6 +16,7 @@ export const CONFIG = {
   CHUNKS_AHEAD: 8,
   CHUNKS_BEHIND: 3,
   START_BACK_TILES: 2,
+  CHUNK_SPAWN_FADE_SECONDS: 0.55,
 
   // Player movement
   GRAVITY_STRENGTH: 22,
@@ -113,8 +114,8 @@ export const CONFIG = {
   CAMERA_MENU_LOOK_AHEAD: 2.3,
   CAMERA_RIG_LERP: 6,
   CAMERA_AIR_LOOK_AHEAD_BONUS: 1.4,
-  FOG_NEAR: 32,
-  FOG_FAR: 190,
+  FOG_NEAR: 60,
+  FOG_FAR: 150,
 
   // Difficulty curve
   DIFFICULTY: {

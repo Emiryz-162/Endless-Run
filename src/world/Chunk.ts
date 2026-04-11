@@ -179,6 +179,12 @@ interface PickupSlot {
 }
 
 type UnknownRecord = Record<string, unknown>;
+interface FadeMaterialEntry {
+  material: THREE.Material;
+  baseOpacity: number;
+  baseTransparent: boolean;
+  baseDepthWrite: boolean;
+}
 
 export class Chunk {
   private static readonly loader = new GLTFLoader();
@@ -231,6 +237,9 @@ export class Chunk {
   private readonly decorDummy = new THREE.Object3D();
   private readonly pickupDummy = new THREE.Object3D();
   private readonly tileHiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  private spawnFadeT = 1;
+  private spawnFadeAlpha = 1;
+  private readonly spawnFadeMaterials: FadeMaterialEntry[] = [];
   private obstacleRevealEnabled = false;
   private readonly decorationCursor: DecorationCursor = {
     grass: Array.from({ length: GRASS_VARIANT_COUNT }, () => 0),
@@ -244,7 +253,8 @@ export class Chunk {
     this.backdropMeshes = [];
 
     for (let s = 0; s < 4; s++) {
-      const mesh = new THREE.InstancedMesh(this.assets.tileGeo, this.assets.tileMats[s], N);
+      const tileMat = this.assets.tileMats[s].clone();
+      const mesh = new THREE.InstancedMesh(this.assets.tileGeo, tileMat, N);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       // PERF/ROBUSTNESS: Instanced bounds can be conservative and clip edge strips.
       // Disable frustum culling to prevent missing tiles on side walls.
@@ -259,7 +269,8 @@ export class Chunk {
 
     if (ENABLE_CHUNK_BACKDROP) {
       for (let s = 0; s < 4; s++) {
-        const mesh = new THREE.Mesh(this.assets.backdropGeo, this.assets.backdropMats[s]);
+        const backdropMat = this.assets.backdropMats[s].clone();
+        const mesh = new THREE.Mesh(this.assets.backdropGeo, backdropMat);
         const cfg = BACKDROP_CFG[s];
         mesh.position.set(cfg.px, cfg.py, cfg.pz);
         mesh.rotation.set(cfg.rx, cfg.ry, cfg.rz);
@@ -271,9 +282,10 @@ export class Chunk {
     this.grassDecorInstances = [];
     for (let i = 0; i < GRASS_VARIANT_COUNT; i++) {
       const variant = this.assets.decorGrassVariants[i] ?? this.assets.decorGrassVariants[0];
+      const grassMat = Chunk.cloneMaterialCollection(variant.material);
       const mesh = new THREE.InstancedMesh(
         variant.geometry,
-        variant.material,
+        grassMat,
         MAX_GRASS_DECOR_PER_VARIANT,
       );
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -285,7 +297,7 @@ export class Chunk {
 
     this.flowerDecorInstances = new THREE.InstancedMesh(
       this.assets.decorFlowerGeo,
-      this.assets.decorFlowerMat,
+      Chunk.cloneMaterialCollection(this.assets.decorFlowerMat),
       MAX_FLOWER_DECOR_PER_CHUNK,
     );
     this.flowerDecorInstances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -295,7 +307,7 @@ export class Chunk {
 
     this.flowerAltDecorInstances = new THREE.InstancedMesh(
       this.assets.decorFlowerAltGeo,
-      this.assets.decorFlowerAltMat,
+      Chunk.cloneMaterialCollection(this.assets.decorFlowerAltMat),
       MAX_FLOWER_DECOR_PER_CHUNK,
     );
     this.flowerAltDecorInstances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -304,10 +316,10 @@ export class Chunk {
     this.group.add(this.flowerAltDecorInstances);
 
     this.pickupInstances = [
-      new THREE.InstancedMesh(this.assets.pickupGeos[0], this.assets.pickupMats[0], MAX_PICKUPS_PER_CHUNK),
-      new THREE.InstancedMesh(this.assets.pickupGeos[1], this.assets.pickupMats[1], MAX_PICKUPS_PER_CHUNK),
-      new THREE.InstancedMesh(this.assets.pickupGeos[2], this.assets.pickupMats[2], MAX_PICKUPS_PER_CHUNK),
-      new THREE.InstancedMesh(this.assets.pickupGeos[3], this.assets.pickupMats[3], MAX_PICKUPS_PER_CHUNK),
+      new THREE.InstancedMesh(this.assets.pickupGeos[0], this.assets.pickupMats[0].clone(), MAX_PICKUPS_PER_CHUNK),
+      new THREE.InstancedMesh(this.assets.pickupGeos[1], this.assets.pickupMats[1].clone(), MAX_PICKUPS_PER_CHUNK),
+      new THREE.InstancedMesh(this.assets.pickupGeos[2], this.assets.pickupMats[2].clone(), MAX_PICKUPS_PER_CHUNK),
+      new THREE.InstancedMesh(this.assets.pickupGeos[3], this.assets.pickupMats[3].clone(), MAX_PICKUPS_PER_CHUNK),
     ];
 
     for (const pickupMesh of this.pickupInstances) {
@@ -327,10 +339,12 @@ export class Chunk {
 
     Chunk.liveChunks.add(this);
     this.applyDecorationModelOverrides();
+    this.rebuildSpawnFadeMaterials();
+    this.applySpawnFade(1);
     Chunk.ensureModelsRequested();
   }
 
-  activate(data: ChunkData, worldZ: number, scene: THREE.Scene): void {
+  activate(data: ChunkData, worldZ: number, scene: THREE.Scene, fadeIn = true): void {
     this.data = data;
     this.worldZ = worldZ;
     this.index = data.index;
@@ -338,6 +352,9 @@ export class Chunk {
 
     this.group.position.z = worldZ;
     this.applyData();
+    this.rebuildSpawnFadeMaterials();
+    this.spawnFadeT = fadeIn ? 0 : 1;
+    this.applySpawnFade(fadeIn ? 0 : 1);
     scene.add(this.group);
   }
 
@@ -367,15 +384,18 @@ export class Chunk {
       pickupMesh.instanceMatrix.needsUpdate = true;
     }
     this.pickupSlots.length = 0;
+    this.spawnFadeT = 1;
+    this.applySpawnFade(1);
 
     for (const slot of this.obstacleSlots) {
       this.clearObstacleSlot(slot);
     }
   }
 
-  updateObstacles(elapsedTime: number): void {
+  updateObstacles(elapsedTime: number, dt: number): void {
     if (!this.isActive) return;
 
+    this.updateSpawnFade(dt);
     this.updateRevealPulse(elapsedTime);
 
     for (const slot of this.obstacleSlots) {
@@ -405,6 +425,14 @@ export class Chunk {
       CONFIG.PICKUPS.REVEAL_AURA_OPACITY_MAX,
       pulseB,
     );
+  }
+
+  private updateSpawnFade(dt: number): void {
+    if (this.spawnFadeT >= 1) return;
+    const fadeDuration = Math.max(0.001, CONFIG.CHUNK_SPAWN_FADE_SECONDS);
+    this.spawnFadeT = Math.min(1, this.spawnFadeT + dt / fadeDuration);
+    const eased = this.spawnFadeT * this.spawnFadeT * (3 - 2 * this.spawnFadeT);
+    this.applySpawnFade(eased);
   }
 
   setObstacleRevealEnabled(enabled: boolean): void {
@@ -1065,18 +1093,18 @@ export class Chunk {
         const asset = Chunk.grassDecorAssets[i] ?? Chunk.grassDecorAssets[Chunk.grassDecorAssets.length - 1];
         if (!asset) continue;
         this.grassDecorInstances[i].geometry = asset.geometry;
-        this.grassDecorInstances[i].material = asset.material;
+        this.grassDecorInstances[i].material = Chunk.cloneMaterialCollection(asset.material);
       }
     }
 
     if (Chunk.flowerDecorAsset) {
       this.flowerDecorInstances.geometry = Chunk.flowerDecorAsset.geometry;
-      this.flowerDecorInstances.material = Chunk.flowerDecorAsset.material;
+      this.flowerDecorInstances.material = Chunk.cloneMaterialCollection(Chunk.flowerDecorAsset.material);
     }
 
     if (Chunk.flowerAltDecorAsset) {
       this.flowerAltDecorInstances.geometry = Chunk.flowerAltDecorAsset.geometry;
-      this.flowerAltDecorInstances.material = Chunk.flowerAltDecorAsset.material;
+      this.flowerAltDecorInstances.material = Chunk.cloneMaterialCollection(Chunk.flowerAltDecorAsset.material);
     }
 
     for (let type = 0; type < PICKUP_TYPE_COUNT; type++) {
@@ -1084,8 +1112,62 @@ export class Chunk {
       if (!asset) continue;
       const pickupMesh = this.pickupInstances[type as PickupType];
       pickupMesh.geometry = asset.geometry;
-      pickupMesh.material = asset.material;
+      pickupMesh.material = Chunk.cloneMaterialCollection(asset.material);
       pickupMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    this.rebuildSpawnFadeMaterials();
+    this.applySpawnFade(this.spawnFadeAlpha);
+  }
+
+  private rebuildSpawnFadeMaterials(): void {
+    this.spawnFadeMaterials.length = 0;
+    const seen = new Set<string>();
+
+    for (const mesh of this.tileInstances) {
+      this.collectFadeMaterials(mesh.material, seen);
+    }
+    for (const mesh of this.backdropMeshes) {
+      this.collectFadeMaterials(mesh.material, seen);
+    }
+    for (const mesh of this.grassDecorInstances) {
+      this.collectFadeMaterials(mesh.material, seen);
+    }
+    this.collectFadeMaterials(this.flowerDecorInstances.material, seen);
+    this.collectFadeMaterials(this.flowerAltDecorInstances.material, seen);
+    for (const mesh of this.pickupInstances) {
+      this.collectFadeMaterials(mesh.material, seen);
+    }
+  }
+
+  private collectFadeMaterials(
+    material: THREE.Material | THREE.Material[],
+    seen: Set<string>,
+  ): void {
+    if (Array.isArray(material)) {
+      for (const entry of material) {
+        this.collectFadeMaterials(entry, seen);
+      }
+      return;
+    }
+    if (seen.has(material.uuid)) return;
+    seen.add(material.uuid);
+    this.spawnFadeMaterials.push({
+      material,
+      baseOpacity: material.opacity,
+      baseTransparent: material.transparent,
+      baseDepthWrite: material.depthWrite,
+    });
+  }
+
+  private applySpawnFade(alpha: number): void {
+    const clamped = THREE.MathUtils.clamp(alpha, 0, 1);
+    this.spawnFadeAlpha = clamped;
+    for (const entry of this.spawnFadeMaterials) {
+      entry.material.opacity = entry.baseOpacity * clamped;
+      entry.material.transparent = clamped < 0.999 ? true : entry.baseTransparent;
+      entry.material.depthWrite = clamped < 0.999 ? false : entry.baseDepthWrite;
+      entry.material.needsUpdate = true;
     }
   }
 

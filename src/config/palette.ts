@@ -1,5 +1,6 @@
 export const PALETTE = {
   skyPopBlue: '#4DA8FF',
+  skyHazeBlue: '#A9D7FF',
   tunnelDeepBlue: '#1E3A8A',
   carrotOrange: '#FF8A3D',
   sunnyYellow: '#FFD84D',
@@ -25,7 +26,7 @@ export const THEME = {
   danger: PALETTE.coralRed,
 
   tunnelBackground: PALETTE.midnightNavy,
-  fog: PALETTE.midnightNavy,
+  fog: PALETTE.skyHazeBlue,
 
   rabbitFallback: PALETTE.sunnyYellow,
 
