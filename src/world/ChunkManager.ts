@@ -1076,6 +1076,9 @@ export class ChunkManager {
   ): void {
     if (!CONFIG.PICKUPS.ENABLED) return;
 
+    const blockedByThorn = this.computeThornBlockedSurfaces(surfaces);
+    const minGapFromObstacle = Math.max(0, Math.floor(CONFIG.PICKUPS.MIN_TILE_GAP_FROM_OBSTACLE));
+    const minGapBetweenPickups = Math.max(0, Math.floor(CONFIG.PICKUPS.MIN_TILE_GAP_BETWEEN_PICKUPS));
     const chance = lerp(
       CONFIG.PICKUPS.BASE_SPAWN_CHANCE_MIN,
       CONFIG.PICKUPS.BASE_SPAWN_CHANCE_MAX,
@@ -1086,6 +1089,7 @@ export class ChunkManager {
     let placed = 0;
 
     for (const surface of walkableSurfaces) {
+      if (blockedByThorn[surface]) continue;
       const row = surfaces[surface];
       for (let i = 0; i < row.length; i++) {
         if (placed >= maxPerChunk) return;
@@ -1094,6 +1098,16 @@ export class ChunkManager {
         if (!tile.hasTile) continue;
         if (tile.obstacleType >= 0) continue;
         if (tile.pickupType >= 0) continue;
+        if (!this.canPlacePickupOnTile(
+          surfaces,
+          surface,
+          i,
+          minGapFromObstacle,
+          minGapBetweenPickups,
+          blockedByThorn,
+        )) {
+          continue;
+        }
         if (rng() > chance) continue;
 
         const pickupType = this.pickPickupType(rng, chunkIndex, usedTypesInChunk);
@@ -1104,6 +1118,52 @@ export class ChunkManager {
         placed++;
       }
     }
+  }
+
+  private computeThornBlockedSurfaces(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+  ): [boolean, boolean, boolean, boolean] {
+    return [
+      this.surfaceHasThorn(surfaces[Surface.FLOOR]),
+      this.surfaceHasThorn(surfaces[Surface.RIGHT]),
+      this.surfaceHasThorn(surfaces[Surface.CEILING]),
+      this.surfaceHasThorn(surfaces[Surface.LEFT]),
+    ];
+  }
+
+  private surfaceHasThorn(surface: TileData[]): boolean {
+    for (const tile of surface) {
+      if (tile.obstacleType === ObstacleType.THORN_BALL_RAIL) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private canPlacePickupOnTile(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    surface: Surface,
+    tileIndex: number,
+    obstacleGapTiles: number,
+    pickupGapTiles: number,
+    blockedByThorn: [boolean, boolean, boolean, boolean],
+  ): boolean {
+    if (blockedByThorn[surface]) return false;
+    const row = surfaces[surface];
+
+    const obstacleStart = Math.max(0, tileIndex - obstacleGapTiles);
+    const obstacleEnd = Math.min(row.length - 1, tileIndex + obstacleGapTiles);
+    for (let i = obstacleStart; i <= obstacleEnd; i++) {
+      if (row[i].obstacleType >= 0) return false;
+    }
+
+    const pickupStart = Math.max(0, tileIndex - pickupGapTiles);
+    const pickupEnd = Math.min(row.length - 1, tileIndex + pickupGapTiles);
+    for (let i = pickupStart; i <= pickupEnd; i++) {
+      if (row[i].pickupType >= 0) return false;
+    }
+
+    return true;
   }
 
   private pickPickupType(
