@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ChunkData, ObstacleType, Surface } from '../types';
+import { ChunkData, ObstacleType, PickupType, Surface } from '../types';
 import { CONFIG } from '../config';
 
 const W = CONFIG.TUNNEL_HALF_WIDTH;
@@ -16,6 +16,29 @@ const MAX_GRASS_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.
 const MAX_FLOWER_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.FLOWERS_PER_TILE;
 const GRASS_VARIANT_COUNT = 4;
 const MAX_GRASS_DECOR_PER_VARIANT = Math.ceil(MAX_GRASS_DECOR_PER_CHUNK / GRASS_VARIANT_COUNT);
+const MAX_PICKUPS_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK;
+const PICKUP_TYPE_COUNT = 4;
+
+const PICKUP_ICON_COLORS = [
+  0x8ee4ff, // Shield
+  0x78a9ff, // Slow Time
+  0xffea7a, // Obstacle Reveal
+  0xffb35c, // Mini Dash
+] as const;
+
+const PICKUP_MODEL_PATHS = [
+  '/assets/models/iron_guard_shield_low_poly.glb',
+  '/assets/models/hourglass_low_poly.glb',
+  '/assets/models/low_poly_carrot.glb',
+  '/assets/models/low_poly_rocket_ship.glb',
+] as const;
+
+const PICKUP_MODEL_HEIGHTS = [
+  CONFIG.MUSHROOM_MODEL_HEIGHT * 0.95, // Shield
+  CONFIG.MUSHROOM_MODEL_HEIGHT * 0.95, // Slow Time
+  CONFIG.MUSHROOM_MODEL_HEIGHT * 0.95, // Obstacle Reveal (carrot)
+  CONFIG.MUSHROOM_MODEL_HEIGHT * 0.95, // Mini Dash
+] as const;
 
 const DECOR_SALT_GRASS = 0x1f123bb5;
 const DECOR_SALT_FLOWER = 0x6b5fca6a;
@@ -64,6 +87,10 @@ export interface ChunkSharedAssets {
   mushroomFallbackMat: THREE.MeshLambertMaterial;
   treeFallbackGeo: THREE.ConeGeometry;
   treeFallbackMat: THREE.MeshLambertMaterial;
+  revealMarkerGeo: THREE.RingGeometry;
+  revealMarkerMat: THREE.MeshBasicMaterial;
+  pickupGeos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  pickupMats: [THREE.MeshLambertMaterial, THREE.MeshLambertMaterial, THREE.MeshLambertMaterial, THREE.MeshLambertMaterial];
   thornFallbackGeo: THREE.IcosahedronGeometry;
   thornFallbackMat: THREE.MeshLambertMaterial;
   railPostGeo: THREE.BoxGeometry;
@@ -82,7 +109,7 @@ interface DecorationModelAsset {
   material: THREE.Material | THREE.Material[];
 }
 
-type DecorationMaterialKind = 'grass' | 'flower';
+type DecorationMaterialKind = 'grass' | 'flower' | 'pickup';
 type DecorationExtractMode = 'merge' | 'lowest_mesh';
 
 interface DecorationCursor {
@@ -103,14 +130,17 @@ interface ObstacleSlot {
   mushroomRoot: THREE.Group;
   mushroomFallback: THREE.Mesh;
   mushroomModel: THREE.Object3D | null;
+  mushroomRevealMarker: THREE.Mesh;
   treeRoot: THREE.Group;
   treeFallback: THREE.Mesh;
   treeModel: THREE.Object3D | null;
+  treeRevealMarker: THREE.Mesh;
 
   thornRoot: THREE.Group;
   thornBallRoot: THREE.Group;
   thornFallback: THREE.Mesh;
   thornModel: THREE.Object3D | null;
+  thornRevealMarker: THREE.Mesh;
   railLeftPost: THREE.Mesh;
   railRightPost: THREE.Mesh;
   railLine: THREE.Mesh;
@@ -133,6 +163,13 @@ interface ObstacleSlot {
   treeHitHeight: number;
 }
 
+interface PickupSlot {
+  type: PickupType;
+  surface: Surface;
+  tileIndex: number;
+  instanceIndex: number;
+}
+
 type UnknownRecord = Record<string, unknown>;
 
 export class Chunk {
@@ -147,6 +184,12 @@ export class Chunk {
   private static grassDecorAssets: DecorationModelAsset[] = [];
   private static flowerDecorAsset: DecorationModelAsset | null = null;
   private static flowerAltDecorAsset: DecorationModelAsset | null = null;
+  private static pickupAssets: [DecorationModelAsset | null, DecorationModelAsset | null, DecorationModelAsset | null, DecorationModelAsset | null] = [
+    null,
+    null,
+    null,
+    null,
+  ];
   private static mushroomScale = 1;
   private static treeScale = 1;
   private static thornScale = 1;
@@ -167,6 +210,7 @@ export class Chunk {
   readonly grassDecorInstances: THREE.InstancedMesh[];
   readonly flowerDecorInstances: THREE.InstancedMesh;
   readonly flowerAltDecorInstances: THREE.InstancedMesh;
+  readonly pickupInstances: [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh];
 
   data: ChunkData | null = null;
   worldZ = 0;
@@ -174,9 +218,12 @@ export class Chunk {
   index = -1;
 
   private readonly obstacleSlots: ObstacleSlot[] = [];
+  private readonly pickupSlots: PickupSlot[] = [];
   private readonly tileDummy = new THREE.Object3D();
   private readonly decorDummy = new THREE.Object3D();
+  private readonly pickupDummy = new THREE.Object3D();
   private readonly tileHiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  private obstacleRevealEnabled = false;
   private readonly decorationCursor: DecorationCursor = {
     grass: Array.from({ length: GRASS_VARIANT_COUNT }, () => 0),
     flower: 0,
@@ -248,6 +295,20 @@ export class Chunk {
     this.flowerAltDecorInstances.count = 0;
     this.group.add(this.flowerAltDecorInstances);
 
+    this.pickupInstances = [
+      new THREE.InstancedMesh(this.assets.pickupGeos[0], this.assets.pickupMats[0], MAX_PICKUPS_PER_CHUNK),
+      new THREE.InstancedMesh(this.assets.pickupGeos[1], this.assets.pickupMats[1], MAX_PICKUPS_PER_CHUNK),
+      new THREE.InstancedMesh(this.assets.pickupGeos[2], this.assets.pickupMats[2], MAX_PICKUPS_PER_CHUNK),
+      new THREE.InstancedMesh(this.assets.pickupGeos[3], this.assets.pickupMats[3], MAX_PICKUPS_PER_CHUNK),
+    ];
+
+    for (const pickupMesh of this.pickupInstances) {
+      pickupMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      pickupMesh.frustumCulled = false;
+      pickupMesh.count = 0;
+      this.group.add(pickupMesh);
+    }
+
     for (let i = 0; i < MAX_OBSTACLES_PER_CHUNK; i++) {
       const slot = this.createObstacleSlot();
       this.obstacleSlots.push(slot);
@@ -293,6 +354,11 @@ export class Chunk {
     this.flowerDecorInstances.instanceMatrix.needsUpdate = true;
     this.flowerAltDecorInstances.count = 0;
     this.flowerAltDecorInstances.instanceMatrix.needsUpdate = true;
+    for (const pickupMesh of this.pickupInstances) {
+      pickupMesh.count = 0;
+      pickupMesh.instanceMatrix.needsUpdate = true;
+    }
+    this.pickupSlots.length = 0;
 
     for (const slot of this.obstacleSlots) {
       this.clearObstacleSlot(slot);
@@ -305,6 +371,28 @@ export class Chunk {
     for (const slot of this.obstacleSlots) {
       if (slot.type !== ObstacleType.THORN_BALL_RAIL) continue;
       this.updateThornMotion(slot, elapsedTime);
+    }
+
+    this.updatePickupBobbing(elapsedTime);
+  }
+
+  setObstacleRevealEnabled(enabled: boolean): void {
+    this.obstacleRevealEnabled = enabled;
+    for (const slot of this.obstacleSlots) {
+      this.syncRevealMarkers(slot);
+    }
+  }
+
+  clearPickupVisual(surface: Surface, tileIndex: number, type: PickupType): void {
+    for (let i = 0; i < this.pickupSlots.length; i++) {
+      const slot = this.pickupSlots[i];
+      if (slot.surface !== surface || slot.tileIndex !== tileIndex || slot.type !== type) continue;
+
+      this.pickupInstances[type].setMatrixAt(slot.instanceIndex, this.tileHiddenMatrix);
+      this.pickupInstances[type].instanceMatrix.needsUpdate = true;
+      this.pickupSlots.splice(i, 1);
+      this.rebuildPickupInstances();
+      return;
     }
   }
 
@@ -348,6 +436,7 @@ export class Chunk {
     if (!this.data) return;
 
     let obstacleSlotIdx = 0;
+    this.pickupSlots.length = 0;
     for (let i = 0; i < GRASS_VARIANT_COUNT; i++) {
       this.decorationCursor.grass[i] = 0;
     }
@@ -373,6 +462,15 @@ export class Chunk {
         instanced.setMatrixAt(t, this.tileDummy.matrix);
         this.scatterDecorationsOnTile(surface, lateral, localZ, s, t);
 
+        if (tile.pickupType >= 0 && this.pickupSlots.length < MAX_PICKUPS_PER_CHUNK) {
+          this.pickupSlots.push({
+            type: tile.pickupType as PickupType,
+            surface,
+            tileIndex: t,
+            instanceIndex: 0,
+          });
+        }
+
         if (tile.obstacleType >= 0 && obstacleSlotIdx < this.obstacleSlots.length) {
           const slot = this.obstacleSlots[obstacleSlotIdx++];
           this.activateObstacleSlot(slot, surface, lateral, localZ, tile.obstacleType, obstacleSlotIdx);
@@ -395,6 +493,8 @@ export class Chunk {
     this.flowerDecorInstances.instanceMatrix.needsUpdate = true;
     this.flowerAltDecorInstances.count = this.decorationCursor.flowerAlt;
     this.flowerAltDecorInstances.instanceMatrix.needsUpdate = true;
+
+    this.rebuildPickupInstances();
   }
 
   private scatterDecorationsOnTile(
@@ -543,6 +643,63 @@ export class Chunk {
     return null;
   }
 
+  private rebuildPickupInstances(): void {
+    const pickupCounts = [0, 0, 0, 0] as [number, number, number, number];
+
+    for (let i = 0; i < this.pickupSlots.length; i++) {
+      const slot = this.pickupSlots[i];
+      slot.instanceIndex = pickupCounts[slot.type];
+      this.writePickupMatrix(slot, this.elapsedPickupPhase(0));
+      pickupCounts[slot.type] += 1;
+    }
+
+    for (let type = 0; type < PICKUP_TYPE_COUNT; type++) {
+      const mesh = this.pickupInstances[type as PickupType];
+      mesh.count = pickupCounts[type];
+      for (let i = pickupCounts[type]; i < MAX_PICKUPS_PER_CHUNK; i++) {
+        mesh.setMatrixAt(i, this.tileHiddenMatrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private updatePickupBobbing(elapsedTime: number): void {
+    if (this.pickupSlots.length === 0) return;
+    if (!this.data) return;
+
+    for (let i = 0; i < this.pickupSlots.length; i++) {
+      const slot = this.pickupSlots[i];
+      this.writePickupMatrix(slot, this.elapsedPickupPhase(elapsedTime));
+    }
+
+    for (const mesh of this.pickupInstances) {
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private elapsedPickupPhase(elapsedTime: number): number {
+    return elapsedTime * CONFIG.PICKUPS.VISUAL_BOB_SPEED;
+  }
+
+  private writePickupMatrix(slot: PickupSlot, phase: number): void {
+    const row = this.data?.surfaces[slot.surface];
+    if (!row) return;
+
+    const tile = row[slot.tileIndex];
+    if (!tile || !tile.hasTile || tile.pickupType !== slot.type) return;
+
+    const lateral = -W + TW * 0.5 + slot.tileIndex * TW;
+    const localZ = -CL / 2;
+    const bob = Math.sin(phase + slot.instanceIndex * 0.9) * CONFIG.PICKUPS.VISUAL_BOB_AMPLITUDE;
+    const inwardOffset = SLAB + CONFIG.PICKUPS.INWARD_OFFSET + bob;
+
+    this.placeSurfaceObject(this.pickupDummy, slot.surface, lateral, localZ, inwardOffset);
+    this.pickupDummy.rotateY(phase + slot.instanceIndex * 0.37);
+    this.pickupDummy.updateMatrix();
+
+    this.pickupInstances[slot.type].setMatrixAt(slot.instanceIndex, this.pickupDummy.matrix);
+  }
+
   private createObstacleSlot(): ObstacleSlot {
     const root = new THREE.Group();
 
@@ -550,17 +707,29 @@ export class Chunk {
     const mushroomFallback = new THREE.Mesh(this.assets.mushroomFallbackGeo, this.assets.mushroomFallbackMat);
     mushroomFallback.visible = true;
     mushroomRoot.add(mushroomFallback);
+    const mushroomRevealMarker = new THREE.Mesh(this.assets.revealMarkerGeo, this.assets.revealMarkerMat);
+    mushroomRevealMarker.rotation.x = Math.PI * 0.5;
+    mushroomRevealMarker.visible = false;
+    mushroomRoot.add(mushroomRevealMarker);
 
     const treeRoot = new THREE.Group();
     const treeFallback = new THREE.Mesh(this.assets.treeFallbackGeo, this.assets.treeFallbackMat);
     treeFallback.visible = true;
     treeRoot.add(treeFallback);
+    const treeRevealMarker = new THREE.Mesh(this.assets.revealMarkerGeo, this.assets.revealMarkerMat);
+    treeRevealMarker.rotation.x = Math.PI * 0.5;
+    treeRevealMarker.visible = false;
+    treeRoot.add(treeRevealMarker);
 
     const thornRoot = new THREE.Group();
     const thornBallRoot = new THREE.Group();
     const thornFallback = new THREE.Mesh(this.assets.thornFallbackGeo, this.assets.thornFallbackMat);
     thornFallback.visible = true;
     thornBallRoot.add(thornFallback);
+    const thornRevealMarker = new THREE.Mesh(this.assets.revealMarkerGeo, this.assets.revealMarkerMat);
+    thornRevealMarker.rotation.x = Math.PI * 0.5;
+    thornRevealMarker.visible = false;
+    thornBallRoot.add(thornRevealMarker);
 
     const railLeftPost = new THREE.Mesh(this.assets.railPostGeo, this.assets.railPostMat);
     const railRightPost = new THREE.Mesh(this.assets.railPostGeo, this.assets.railPostMat);
@@ -576,13 +745,16 @@ export class Chunk {
       mushroomRoot,
       mushroomFallback,
       mushroomModel: null,
+      mushroomRevealMarker,
       treeRoot,
       treeFallback,
       treeModel: null,
+      treeRevealMarker,
       thornRoot,
       thornBallRoot,
       thornFallback,
       thornModel: null,
+      thornRevealMarker,
       railLeftPost,
       railRightPost,
       railLine,
@@ -611,6 +783,9 @@ export class Chunk {
     slot.mushroomRoot.visible = false;
     slot.treeRoot.visible = false;
     slot.thornRoot.visible = false;
+    slot.mushroomRevealMarker.visible = false;
+    slot.treeRevealMarker.visible = false;
+    slot.thornRevealMarker.visible = false;
   }
 
   private activateObstacleSlot(
@@ -634,6 +809,7 @@ export class Chunk {
       slot.thornRoot.visible = true;
       this.configureThornMotion(slot, obstacleSlotIdx);
       this.updateThornMotion(slot, 0);
+      this.syncRevealMarkers(slot);
       return;
     }
 
@@ -643,6 +819,7 @@ export class Chunk {
       slot.treeRoot.visible = true;
       this.configureTree(slot, obstacleSlotIdx);
       this.placeSurfaceObject(slot.treeRoot, surface, lateral, localZ, SLAB + 0.01);
+      this.syncRevealMarkers(slot);
       return;
     }
 
@@ -651,6 +828,7 @@ export class Chunk {
     slot.mushroomRoot.visible = true;
     this.configureMushroom(slot, obstacleSlotIdx);
     this.placeSurfaceObject(slot.mushroomRoot, surface, lateral, localZ, SLAB + 0.01);
+    this.syncRevealMarkers(slot);
   }
 
   private configureMushroom(slot: ObstacleSlot, obstacleSlotIdx: number): void {
@@ -659,6 +837,7 @@ export class Chunk {
     const maxScale = CONFIG.MUSHROOM_SCALE_VARIATION_MAX;
     slot.mushroomScaleMul = minScale + (maxScale - minScale) * scaleRnd;
     slot.mushroomRoot.scale.setScalar(slot.mushroomScaleMul);
+    slot.mushroomRevealMarker.position.set(0, CONFIG.MUSHROOM_MODEL_HEIGHT * 0.72, 0);
     this.refreshMushroomHitMetrics(slot);
   }
 
@@ -668,6 +847,7 @@ export class Chunk {
     const maxScale = CONFIG.TREE_SCALE_VARIATION_MAX;
     slot.treeScaleMul = minScale + (maxScale - minScale) * scaleRnd;
     slot.treeRoot.scale.setScalar(slot.treeScaleMul);
+    slot.treeRevealMarker.position.set(0, CONFIG.TREE_MODEL_HEIGHT * 0.58, 0);
     this.refreshTreeHitMetrics(slot);
   }
 
@@ -702,6 +882,13 @@ export class Chunk {
     slot.treeHitRadius = Math.max(0.15, Chunk.treeHitRadius * slot.treeScaleMul);
     slot.treeHitHalfDepth = Math.max(0.15, Chunk.treeHitHalfDepth * slot.treeScaleMul);
     slot.treeHitHeight = Math.max(0.2, Chunk.treeHitHeight * slot.treeScaleMul);
+  }
+
+  private syncRevealMarkers(slot: ObstacleSlot): void {
+    const show = this.obstacleRevealEnabled && slot.root.visible;
+    slot.mushroomRevealMarker.visible = show && slot.type === ObstacleType.MUSHROOM;
+    slot.treeRevealMarker.visible = show && slot.type === ObstacleType.TREE;
+    slot.thornRevealMarker.visible = show && slot.type === ObstacleType.THORN_BALL_RAIL;
   }
 
   private configureThornMotion(slot: ObstacleSlot, obstacleSlotIdx: number): void {
@@ -753,6 +940,7 @@ export class Chunk {
       slot.localZ,
       SLAB + CONFIG.THORN_BALL_HEIGHT,
     );
+    slot.thornRevealMarker.position.set(0, CONFIG.THORN_MODEL_RADIUS * 1.9, 0);
   }
 
   private placeTile(surface: Surface, lateral: number, localZ: number): void {
@@ -827,6 +1015,15 @@ export class Chunk {
     if (Chunk.flowerAltDecorAsset) {
       this.flowerAltDecorInstances.geometry = Chunk.flowerAltDecorAsset.geometry;
       this.flowerAltDecorInstances.material = Chunk.flowerAltDecorAsset.material;
+    }
+
+    for (let type = 0; type < PICKUP_TYPE_COUNT; type++) {
+      const asset = Chunk.pickupAssets[type as PickupType];
+      if (!asset) continue;
+      const pickupMesh = this.pickupInstances[type as PickupType];
+      pickupMesh.geometry = asset.geometry;
+      pickupMesh.material = asset.material;
+      pickupMesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -974,6 +1171,33 @@ export class Chunk {
         console.warn('[Chunk] Alt flower model load failed, using fallback.', err);
       },
     );
+
+    for (let type = 0; type < PICKUP_TYPE_COUNT; type++) {
+      const pickupType = type as PickupType;
+      const path = PICKUP_MODEL_PATHS[pickupType];
+      const targetHeight = PICKUP_MODEL_HEIGHTS[pickupType];
+      this.loader.load(
+        path,
+        (gltf) => {
+          const decor = this.extractDecorationAsset(
+            gltf.scene,
+            targetHeight,
+            'pickup',
+            'merge',
+          );
+          if (!decor) {
+            console.warn(`[Chunk] Pickup model has no mesh (${path}), using fallback.`);
+            return;
+          }
+          this.pickupAssets[pickupType] = decor;
+          this.syncDecorationModelsToChunks();
+        },
+        undefined,
+        (err) => {
+          console.warn(`[Chunk] Pickup model load failed (${path}), using fallback.`, err);
+        },
+      );
+    }
   }
 
   private static syncModelsToSlots(): void {
@@ -1305,6 +1529,45 @@ export class Chunk {
     const treeFallbackGeo = new THREE.ConeGeometry(TW * 0.34, CONFIG.TREE_MODEL_HEIGHT, 8);
     const treeFallbackMat = new THREE.MeshLambertMaterial({ color: 0x3f8f4e });
 
+    const revealMarkerGeo = new THREE.RingGeometry(TW * 0.16, TW * 0.28, 18);
+    const revealMarkerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.74,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    const pickupTargetHeight = CONFIG.MUSHROOM_MODEL_HEIGHT * 0.95;
+    const pickupRoundRadius = pickupTargetHeight * 0.34;
+    const pickupCubeSize = pickupTargetHeight * 0.78;
+    const pickupConeRadius = pickupTargetHeight * 0.24;
+
+    const shieldGeo = new THREE.IcosahedronGeometry(pickupRoundRadius, 1);
+    shieldGeo.translate(0, pickupRoundRadius, 0);
+
+    const slowTimeGeo = new THREE.BoxGeometry(pickupCubeSize, pickupCubeSize, pickupCubeSize);
+    slowTimeGeo.translate(0, pickupCubeSize * 0.5, 0);
+
+    const revealGeo = new THREE.OctahedronGeometry(pickupRoundRadius * 0.96, 1);
+    revealGeo.translate(0, pickupRoundRadius * 0.96, 0);
+
+    const dashGeo = new THREE.ConeGeometry(pickupConeRadius, pickupTargetHeight, 8);
+    dashGeo.translate(0, pickupTargetHeight * 0.5, 0);
+
+    const pickupGeos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry] = [
+      shieldGeo,   // Shield
+      slowTimeGeo, // Slow Time
+      revealGeo,   // Obstacle Reveal
+      dashGeo,     // Mini Dash
+    ];
+    const pickupMats: [THREE.MeshLambertMaterial, THREE.MeshLambertMaterial, THREE.MeshLambertMaterial, THREE.MeshLambertMaterial] = [
+      new THREE.MeshLambertMaterial({ color: PICKUP_ICON_COLORS[0] }),
+      new THREE.MeshLambertMaterial({ color: PICKUP_ICON_COLORS[1] }),
+      new THREE.MeshLambertMaterial({ color: PICKUP_ICON_COLORS[2] }),
+      new THREE.MeshLambertMaterial({ color: PICKUP_ICON_COLORS[3] }),
+    ];
+
     const thornFallbackGeo = new THREE.IcosahedronGeometry(CONFIG.THORN_MODEL_RADIUS, 1);
     const thornFallbackMat = new THREE.MeshLambertMaterial({ color: CONFIG.COLOR.OBSTACLE });
 
@@ -1348,6 +1611,10 @@ export class Chunk {
       mushroomFallbackMat,
       treeFallbackGeo,
       treeFallbackMat,
+      revealMarkerGeo,
+      revealMarkerMat,
+      pickupGeos,
+      pickupMats,
       thornFallbackGeo,
       thornFallbackMat,
       railPostGeo,

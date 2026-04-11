@@ -11,11 +11,11 @@ export interface Pattern {
 }
 
 function solid(obstacleType = -1): TileData {
-  return { hasTile: true, obstacleType };
+  return { hasTile: true, obstacleType, pickupType: -1 };
 }
 
 function gap(): TileData {
-  return { hasTile: false, obstacleType: -1 };
+  return { hasTile: false, obstacleType: -1, pickupType: -1 };
 }
 
 function solidRow(): TileData[] {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ObjectPool } from '../core/ObjectPool';
 import { Chunk } from './Chunk';
 import { PatternLibrary } from './PatternLibrary';
-import { ChunkData, DifficultyParams, ObstacleType, Surface, TileData } from '../types';
+import { ChunkData, DifficultyParams, ObstacleType, PickupType, Surface, TileData } from '../types';
 import { CONFIG } from '../config';
 
 const N = CONFIG.TILES_PER_CHUNK;
@@ -53,6 +53,7 @@ export class ChunkManager {
   private rotationCursorSurface: Surface = Surface.FLOOR;
   private comfortPrimarySurface: Surface = Surface.FLOOR;
   private comfortPrimaryStreak = 0;
+  private obstacleRevealEnabled = false;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -123,6 +124,43 @@ export class ChunkManager {
     return chunk.hasObstacleHit(surface, worldZ, lateral, heightAboveSurface);
   }
 
+  tryCollectPickup(
+    worldZ: number,
+    surface: Surface,
+    lateral: number,
+    heightAboveSurface: number,
+  ): PickupType | -1 {
+    if (!CONFIG.PICKUPS.ENABLED) return -1;
+    if (heightAboveSurface > CONFIG.PICKUPS.MAX_HEIGHT_ABOVE_SURFACE) return -1;
+
+    const chunk = this.getChunkAt(worldZ);
+    if (!chunk || !chunk.data) return -1;
+
+    const pickupWorldZ = chunk.worldZ - CONFIG.CHUNK_LENGTH * 0.5;
+    if (Math.abs(worldZ - pickupWorldZ) > CONFIG.PICKUPS.Z_COLLECT_HALF) return -1;
+
+    const W = CONFIG.TUNNEL_HALF_WIDTH;
+    const lateralNorm = (lateral + W) / (W * 2);
+    const lateralIdx = Math.max(0, Math.min(N - 1, Math.floor(lateralNorm * N)));
+
+    const surfaceData = chunk.data.surfaces[surface];
+    const tile = surfaceData?.[lateralIdx];
+    if (!tile || !tile.hasTile || tile.pickupType < 0) return -1;
+
+    const pickupType = tile.pickupType as PickupType;
+    tile.pickupType = -1;
+    chunk.clearPickupVisual(surface, lateralIdx, pickupType);
+    return pickupType;
+  }
+
+  setObstacleRevealEnabled(enabled: boolean): void {
+    if (this.obstacleRevealEnabled === enabled) return;
+    this.obstacleRevealEnabled = enabled;
+    for (const chunk of this.active) {
+      chunk.setObstacleRevealEnabled(enabled);
+    }
+  }
+
   reset(): void {
     for (const chunk of this.active) {
       chunk.deactivate(this.scene);
@@ -188,6 +226,7 @@ export class ChunkManager {
 
     const data = this.generateChunkData(this.nextIndex, difficulty);
     chunk.activate(data, worldZ, this.scene);
+    chunk.setObstacleRevealEnabled(this.obstacleRevealEnabled);
     chunk.updateObstacles(this.elapsedTime);
     this.active.push(chunk);
     this.nextIndex++;
@@ -252,6 +291,7 @@ export class ChunkManager {
 
     this.applyObstacleLayout(surfaces, difficulty, rng, obstaclePlan);
     this.clearObstaclesOnSurface(surfaces, comfort.primary);
+    this.applyPickupLayout(surfaces, difficulty, rng, comfort.walkable);
     this.ensureAtLeastOneGap(surfaces, rng);
 
     this.lastPrimarySurface = primarySurface;
@@ -338,6 +378,7 @@ export class ChunkManager {
     for (const tile of surface) {
       tile.hasTile = true;
       tile.obstacleType = -1;
+      tile.pickupType = -1;
     }
     this.applyRandomGaps(surface, gapChance, rng);
     this.ensureSolidCount(surface, minSolid, rng);
@@ -348,6 +389,7 @@ export class ChunkManager {
       if (tile.hasTile && rng() < gapChance) {
         tile.hasTile = false;
         tile.obstacleType = -1;
+        tile.pickupType = -1;
       }
     }
   }
@@ -493,6 +535,7 @@ export class ChunkManager {
       for (const tile of surfaces[s]) {
         tile.hasTile = true;
         tile.obstacleType = -1;
+        tile.pickupType = -1;
       }
       this.applyRandomGaps(surfaces[s], gapChance, rng);
       this.ensureSolidCount(surfaces[s], G.MIN_SOLID_BREATHER, rng);
@@ -646,6 +689,7 @@ export class ChunkManager {
         } else {
           tile.obstacleType = ObstacleType.MUSHROOM;
         }
+        tile.pickupType = -1;
 
         placedOnSurface++;
       }
@@ -663,6 +707,55 @@ export class ChunkManager {
     }
   }
 
+  private applyPickupLayout(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    difficulty: DifficultyParams,
+    rng: () => number,
+    walkableSurfaces: Surface[],
+  ): void {
+    if (!CONFIG.PICKUPS.ENABLED) return;
+
+    const chance = lerp(
+      CONFIG.PICKUPS.BASE_SPAWN_CHANCE_MIN,
+      CONFIG.PICKUPS.BASE_SPAWN_CHANCE_MAX,
+      difficulty.level,
+    );
+    const maxPerChunk = CONFIG.PICKUPS.MAX_PER_CHUNK;
+    let placed = 0;
+
+    for (const surface of walkableSurfaces) {
+      const row = surfaces[surface];
+      for (let i = 0; i < row.length; i++) {
+        if (placed >= maxPerChunk) return;
+
+        const tile = row[i];
+        if (!tile.hasTile) continue;
+        if (tile.obstacleType >= 0) continue;
+        if (tile.pickupType >= 0) continue;
+        if (rng() > chance) continue;
+
+        tile.pickupType = this.pickPickupType(rng);
+        placed++;
+      }
+    }
+  }
+
+  private pickPickupType(rng: () => number): PickupType {
+    const wShield = CONFIG.PICKUPS.SHIELD_WEIGHT;
+    const wSlow = CONFIG.PICKUPS.SLOW_TIME_WEIGHT;
+    const wReveal = CONFIG.PICKUPS.REVEAL_WEIGHT;
+    const wDash = CONFIG.PICKUPS.DASH_WEIGHT;
+    const total = wShield + wSlow + wReveal + wDash;
+
+    if (total <= 0) return PickupType.SHIELD;
+
+    const pick = rng() * total;
+    if (pick < wShield) return PickupType.SHIELD;
+    if (pick < wShield + wSlow) return PickupType.SLOW_TIME;
+    if (pick < wShield + wSlow + wReveal) return PickupType.OBSTACLE_REVEAL;
+    return PickupType.MINI_DASH;
+  }
+
   private ensureAtLeastOneGap(surfaces: [TileData[], TileData[], TileData[], TileData[]], rng: () => number): void {
     for (let s = 0; s < 4; s++) {
       for (const tile of surfaces[s]) {
@@ -674,6 +767,7 @@ export class ChunkManager {
     const idx = this.randomInt(0, N - 1, rng);
     surfaces[targetSurface][idx].hasTile = false;
     surfaces[targetSurface][idx].obstacleType = -1;
+    surfaces[targetSurface][idx].pickupType = -1;
   }
 
   private pickPrimarySurface(rng: () => number, forceFloor: boolean): Surface {
@@ -702,13 +796,14 @@ export class ChunkManager {
   }
 
   private createSolidSurface(): TileData[] {
-    return Array.from({ length: N }, () => ({ hasTile: true, obstacleType: -1 }));
+    return Array.from({ length: N }, () => ({ hasTile: true, obstacleType: -1, pickupType: -1 }));
   }
 
   private fillSurfaceAsGaps(surface: TileData[]): void {
     for (const tile of surface) {
       tile.hasTile = false;
       tile.obstacleType = -1;
+      tile.pickupType = -1;
     }
   }
 
@@ -718,6 +813,7 @@ export class ChunkManager {
       if (rng() < chance) {
         tile.hasTile = false;
         tile.obstacleType = -1;
+        tile.pickupType = -1;
       }
     }
   }
@@ -729,6 +825,7 @@ export class ChunkManager {
       if (surface[idx].hasTile) continue;
       surface[idx].hasTile = true;
       surface[idx].obstacleType = -1;
+      surface[idx].pickupType = -1;
       solidCount++;
     }
   }

@@ -11,6 +11,7 @@ export class PlayerVisual {
   private readonly root = new THREE.Group();
   private readonly modelAnchor = new THREE.Group();
   private readonly fallbackMesh: THREE.Mesh;
+  private readonly shieldBubble: THREE.Mesh;
   private readonly loader = new GLTFLoader();
   private readonly _quat = new THREE.Quaternion();
   private readonly _up = new THREE.Vector3(0, 1, 0);
@@ -30,6 +31,9 @@ export class PlayerVisual {
   private wasGrounded = true;
   private landingPunch = 0;
   private currentLean = 0;
+  private shieldEnabled = false;
+  private shieldGhostMode = false;
+  private shieldFxPhase = 0;
 
   constructor(private readonly scene: THREE.Scene) {
     const geo = new THREE.BoxGeometry(
@@ -39,13 +43,29 @@ export class PlayerVisual {
     );
     const mat = new THREE.MeshLambertMaterial({ color: CONFIG.COLOR.PLAYER });
     this.fallbackMesh = new THREE.Mesh(geo, mat);
+    const bubbleGeo = new THREE.SphereGeometry(CONFIG.PLAYER_HALF_Y * 2.5, 18, 14);
+    const bubbleMat = new THREE.MeshBasicMaterial({
+      color: 0x5ab9ff,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false,
+    });
+    this.shieldBubble = new THREE.Mesh(bubbleGeo, bubbleMat);
+    this.shieldBubble.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y + CONFIG.PLAYER_HALF_Y * 1.50;
+    this.shieldBubble.visible = false;
 
     this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y;
     this.modelAnchor.add(this.fallbackMesh);
     this.root.add(this.modelAnchor);
+    this.root.add(this.shieldBubble);
     this.scene.add(this.root);
 
     this.loadRabbit();
+  }
+
+  setShieldState(enabled: boolean, ghostMode: boolean): void {
+    this.shieldEnabled = enabled;
+    this.shieldGhostMode = ghostMode;
   }
 
   syncFromState(state: PlayerState): void {
@@ -123,6 +143,34 @@ export class PlayerVisual {
     }
 
     this.modelAnchor.scale.lerp(this._targetScale, Math.min(A.SCALE_LERP_SPEED * dt, 1));
+    this.updateShieldVisual(dt, phase);
+  }
+
+  private updateShieldVisual(dt: number, phase: GamePhase): void {
+    this.shieldFxPhase += dt * 6;
+
+    // Shield bubble should vanish the moment the shield is consumed by collision.
+    const bubbleActive = this.shieldEnabled && !this.shieldGhostMode;
+    this.shieldBubble.visible = bubbleActive;
+
+    if (bubbleActive) {
+      const pulse = 1 + Math.sin(this.shieldFxPhase) * 0.06;
+      this.shieldBubble.scale.setScalar(pulse);
+
+      const bubbleMat = this.shieldBubble.material as THREE.MeshBasicMaterial;
+      if (this.shieldGhostMode) {
+        bubbleMat.opacity = 0.28 + Math.sin(this.shieldFxPhase * 1.8) * 0.08;
+      } else {
+        bubbleMat.opacity = 0.16 + Math.sin(this.shieldFxPhase * 1.4) * 0.05;
+      }
+    }
+
+    if (this.shieldGhostMode && phase === GamePhase.PLAYING) {
+      const blink = Math.sin(this.shieldFxPhase * 11) > -0.08;
+      this.modelAnchor.visible = blink;
+    } else {
+      this.modelAnchor.visible = true;
+    }
   }
 
   private loadRabbit(): void {

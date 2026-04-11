@@ -21,6 +21,13 @@ export const enum ObstacleType {
   TREE = 2,
 }
 
+export const enum PickupType {
+  SHIELD = 0,
+  SLOW_TIME = 1,
+  OBSTACLE_REVEAL = 2,
+  MINI_DASH = 3,
+}
+
 export const enum DeathCause {
   NONE = 'none',
   OBSTACLE = 'obstacle',
@@ -46,6 +53,7 @@ export interface DifficultyParams {
 export interface TileData {
   hasTile:      boolean;   // false = gap (void)
   obstacleType: number;    // -1 = no obstacle; >=0 = ObstacleType index
+  pickupType:   number;    // -1 = no pickup; >=0 = PickupType index
 }
 
 // ─── Chunk Data ────────────────────────────────────────────────────────────
@@ -80,6 +88,9 @@ export interface PlayerState {
   isAlive:          boolean;
   distanceTraveled: number;  // world units
   deathCause:       DeathCause;
+  collectedPickup:  PickupType | -1;
+  consumedShield:   boolean;
+  obstacleGhostSeconds: number;
 }
 
 // ─── Input Frame ───────────────────────────────────────────────────────────

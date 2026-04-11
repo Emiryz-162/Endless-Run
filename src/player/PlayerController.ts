@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DeathCause, DifficultyParams, InputFrame, PlayerState, Surface } from '../types';
+import { DeathCause, DifficultyParams, InputFrame, PickupType, PlayerState, Surface } from '../types';
 import { CONFIG } from '../config';
 import { ChunkManager } from '../world/ChunkManager';
 import { CollisionSystem, SurfaceContact } from './CollisionSystem';
@@ -16,6 +16,10 @@ export class PlayerController {
   private isGrounded = true;
   private isAlive = true;
   private deathCause: DeathCause = DeathCause.NONE;
+  private collectedPickup: PickupType | -1 = -1;
+  private consumedShield = false;
+  private obstacleGhostTimer = 0;
+  private shieldReady = false;
   private fallMode: 'none' | 'jump' | 'gap' = 'none';
   private gapFallCommitted = false;
   private distanceTraveled = 0;
@@ -46,6 +50,11 @@ export class PlayerController {
     chunks: ChunkManager,
   ): void {
     if (!this.isAlive) return;
+    this.collectedPickup = -1;
+    this.consumedShield = false;
+    if (this.obstacleGhostTimer > 0) {
+      this.obstacleGhostTimer = Math.max(0, this.obstacleGhostTimer - dt);
+    }
 
     this.advanceForward(dt, difficulty);
     this.updateLandingJumpLock(dt);
@@ -78,6 +87,7 @@ export class PlayerController {
     }
 
     this.updateSupportState(input, chunks);
+    this.checkPickupCollect(chunks);
     this.checkObstacleHit(chunks);
 
     if (this.collision.isKillVolume(this.position.x, this.position.y, CONFIG.PLAYER_COLLIDER_RADIUS)) {
@@ -91,6 +101,10 @@ export class PlayerController {
     return this._state;
   }
 
+  setShieldReady(enabled: boolean): void {
+    this.shieldReady = enabled;
+  }
+
   reset(): void {
     this.supportSurface = Surface.FLOOR;
     this.gravitySurface = Surface.FLOOR;
@@ -101,6 +115,10 @@ export class PlayerController {
     this.isGrounded = true;
     this.isAlive = true;
     this.deathCause = DeathCause.NONE;
+    this.collectedPickup = -1;
+    this.consumedShield = false;
+    this.obstacleGhostTimer = 0;
+    this.shieldReady = false;
     this.fallMode = 'none';
     this.gapFallCommitted = false;
     this.distanceTraveled = 0;
@@ -128,6 +146,43 @@ export class PlayerController {
       this.transitionFrom = this.gravitySurface;
       this.transitionTo = this.gravitySurface;
     }
+
+    this._state = this.buildState();
+  }
+
+  recoverFromShield(): void {
+    if (this.isAlive) return;
+
+    this.distanceTraveled = Math.max(0, this.distanceTraveled - CONFIG.SHIELD_RECOVER_BACKSTEP);
+    this.position.z = -this.distanceTraveled;
+
+    const recoverSurface = SurfaceSystem.nearestSurface(this.position.x, this.position.y);
+    const recoverLateral = SurfaceSystem.clampLateral(
+      SurfaceSystem.lateralFromWorld(recoverSurface, this.position.x, this.position.y),
+      CONFIG.PLAYER_COLLIDER_RADIUS,
+    );
+
+    SurfaceSystem.worldPosition(
+      recoverSurface,
+      recoverLateral,
+      CONFIG.PLAYER_COLLIDER_RADIUS,
+      this.position.z,
+      this.position,
+    );
+
+    this.previousPosition.copy(this.position);
+    this.supportSurface = recoverSurface;
+    this.gravitySurface = recoverSurface;
+    this.transitionFrom = recoverSurface;
+    this.transitionTo = recoverSurface;
+    this.surfaceT = 1;
+
+    this.isGrounded = true;
+    this.isAlive = true;
+    this.deathCause = DeathCause.NONE;
+    this.fallMode = 'none';
+    this.gapFallCommitted = false;
+    this.velocity.set(0, 0, 0);
 
     this._state = this.buildState();
   }
@@ -330,6 +385,8 @@ export class PlayerController {
   }
 
   private checkObstacleHit(chunks: ChunkManager): void {
+    if (this.obstacleGhostTimer > 0) return;
+
     // Check all tunnel surfaces so obstacles on adjacent/opposite surfaces can also collide.
     for (let s = 0; s < 4; s++) {
       const obstacleSurface = s as Surface;
@@ -340,10 +397,28 @@ export class PlayerController {
       );
 
       if (this.collision.checkObstacle(chunks, this.position.z, obstacleSurface, lateral, heightAboveSurface)) {
+        if (this.shieldReady) {
+          this.consumedShield = true;
+          this.obstacleGhostTimer = CONFIG.PICKUPS.SHIELD_GHOST_DURATION_SECONDS;
+          return;
+        }
         this.die(DeathCause.OBSTACLE);
         return;
       }
     }
+  }
+
+  private checkPickupCollect(chunks: ChunkManager): void {
+    const pickupSurface = this.supportSurface ?? this.gravitySurface;
+    const lateral = SurfaceSystem.lateralFromWorld(pickupSurface, this.position.x, this.position.y);
+    const heightAboveSurface = Math.max(
+      0,
+      SurfaceSystem.distanceToSurface(pickupSurface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS,
+    );
+
+    const pickup = chunks.tryCollectPickup(this.position.z, pickupSurface, lateral, heightAboveSurface);
+    if (pickup < 0) return;
+    this.collectedPickup = pickup;
   }
 
   private die(cause: DeathCause): void {
@@ -390,6 +465,9 @@ export class PlayerController {
       isAlive: this.isAlive,
       distanceTraveled: this.distanceTraveled,
       deathCause: this.deathCause,
+      collectedPickup: this.collectedPickup,
+      consumedShield: this.consumedShield,
+      obstacleGhostSeconds: this.obstacleGhostTimer,
     };
   }
 }

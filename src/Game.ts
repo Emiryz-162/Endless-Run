@@ -7,8 +7,8 @@ import { PlayerController } from './player/PlayerController';
 import { ChunkManager } from './world/ChunkManager';
 import { DifficultyManager } from './world/DifficultyManager';
 import { PatternLibrary } from './world/PatternLibrary';
-import { HUD } from './ui/HUD';
-import { DeathCause, GamePhase, PlayerState } from './types';
+import { HUD, HudEffectsState } from './ui/HUD';
+import { DeathCause, DifficultyParams, GamePhase, PickupType, PlayerState } from './types';
 import { PerfSampler } from './core/PerfSampler';
 import { SurfaceSystem } from './player/SurfaceSystem';
 import { CONFIG } from './config';
@@ -41,6 +41,10 @@ export class Game {
   private deathFallDirY = -1;
   private deathSpeedSnapshot = 0;
   private deathShouldFall = true;
+  private shieldCharges = 0;
+  private slowTimeTimer = 0;
+  private obstacleRevealTimer = 0;
+  private miniDashTimer = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.loop       = new GameLoop();
@@ -108,15 +112,28 @@ export class Game {
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
     const previousState = this.lastPlayerState;
+    this.updatePickupTimers(dt);
     this.difficulty.update(dt);
-    const diff = this.difficulty.params;
+    const diff = this.applyPickupDifficulty(this.difficulty.params);
 
     // Update player movement + collision
+    this.player.setShieldReady(this.shieldCharges > 0);
     this.player.update(dt, input, diff, this.chunks);
     this.player.advanceTransition(dt);
 
     const state = this.player.state;
+    const pendingPickup = state.collectedPickup;
+
+    if (state.consumedShield && this.shieldCharges > 0) {
+      this.shieldCharges = Math.max(0, this.shieldCharges - 1);
+      this.settings.triggerHaptic('success');
+    }
+
     this.playMovementSfx(previousState, state);
+    if (state.isAlive && pendingPickup >= 0) {
+      this.applyCollectedPickup(pendingPickup);
+    }
+    this.playerVisual.setShieldState(this.shieldCharges > 0, state.obstacleGhostSeconds > 0);
     this.lastPlayerState = state;
 
     // Spawn/despawn chunks based on player Z position
@@ -129,7 +146,7 @@ export class Game {
     this.camera.update(dt, state);
 
     // Update HUD overlay
-    this.hud.update(state, diff.speed);
+    this.hud.update(state, diff.speed, this.buildHudEffectsState());
 
     // Death check
     if (!state.isAlive) {
@@ -139,6 +156,8 @@ export class Game {
 
   private startDeathSequence(state: PlayerState, speed: number): void {
     this.phase = GamePhase.DYING;
+    this.clearActivePickupEffects();
+    this.playerVisual.setShieldState(false, false);
     this.deathSequenceTimer = 0;
     this.deathFallVelocity = 0;
     this.deathSpeedSnapshot = speed;
@@ -170,7 +189,7 @@ export class Game {
 
       this.playerVisual.syncFromState(this.lastPlayerState);
       this.camera.update(dt, this.lastPlayerState);
-      this.hud.update(this.lastPlayerState, this.deathSpeedSnapshot);
+      this.hud.update(this.lastPlayerState, this.deathSpeedSnapshot, this.buildHudEffectsState());
       return;
     }
 
@@ -185,6 +204,7 @@ export class Game {
     this.chunks.reset();
     this.player.reset();
     this.perf.reset();
+    this.clearAllPickupState();
     this.lastPlayerState = this.player.state;
     this.deathSequenceTimer = 0;
     this.deathFallVelocity = 0;
@@ -193,8 +213,90 @@ export class Game {
     this.deathSpeedSnapshot = 0;
     this.deathShouldFall = true;
     this.playerVisual.syncFromState(this.lastPlayerState);
+    this.playerVisual.setShieldState(false, false);
     this.hud.reset();
     this.camera.snap(this.player.state);
+  }
+
+  private updatePickupTimers(dt: number): void {
+    const wasRevealActive = this.obstacleRevealTimer > 0;
+
+    if (this.slowTimeTimer > 0) {
+      this.slowTimeTimer = Math.max(0, this.slowTimeTimer - dt);
+    }
+    if (this.obstacleRevealTimer > 0) {
+      this.obstacleRevealTimer = Math.max(0, this.obstacleRevealTimer - dt);
+    }
+    if (this.miniDashTimer > 0) {
+      this.miniDashTimer = Math.max(0, this.miniDashTimer - dt);
+    }
+
+    const isRevealActive = this.obstacleRevealTimer > 0;
+    if (isRevealActive !== wasRevealActive) {
+      this.chunks.setObstacleRevealEnabled(isRevealActive);
+    }
+  }
+
+  private applyPickupDifficulty(base: DifficultyParams): DifficultyParams {
+    let speedMultiplier = 1;
+    if (this.slowTimeTimer > 0) {
+      speedMultiplier *= CONFIG.PICKUPS.SLOW_TIME_SPEED_MULTIPLIER;
+    }
+    if (this.miniDashTimer > 0) {
+      speedMultiplier *= CONFIG.PICKUPS.DASH_SPEED_MULTIPLIER;
+    }
+
+    return {
+      ...base,
+      speed: base.speed * speedMultiplier,
+      lateralSpeed: base.lateralSpeed * speedMultiplier,
+    };
+  }
+
+  private applyCollectedPickup(pickup: PickupType | -1): void {
+    if (pickup < 0) return;
+
+    this.settings.triggerHaptic('medium');
+    if (pickup === PickupType.SHIELD) {
+      this.shieldCharges = Math.min(CONFIG.PICKUPS.SHIELD_MAX_CHARGES, this.shieldCharges + 1);
+      return;
+    }
+
+    if (pickup === PickupType.SLOW_TIME) {
+      this.slowTimeTimer = CONFIG.PICKUPS.SLOW_TIME_DURATION_SECONDS;
+      return;
+    }
+
+    if (pickup === PickupType.OBSTACLE_REVEAL) {
+      this.obstacleRevealTimer = CONFIG.PICKUPS.REVEAL_DURATION_SECONDS;
+      this.chunks.setObstacleRevealEnabled(true);
+      return;
+    }
+
+    if (pickup === PickupType.MINI_DASH) {
+      this.miniDashTimer = CONFIG.PICKUPS.DASH_DURATION_SECONDS;
+    }
+  }
+
+  private buildHudEffectsState(): HudEffectsState {
+    return {
+      shieldCharges: this.shieldCharges,
+      slowTimeSeconds: this.slowTimeTimer,
+      revealSeconds: this.obstacleRevealTimer,
+      dashSeconds: this.miniDashTimer,
+    };
+  }
+
+  private clearActivePickupEffects(): void {
+    this.slowTimeTimer = 0;
+    this.obstacleRevealTimer = 0;
+    this.miniDashTimer = 0;
+    this.chunks.setObstacleRevealEnabled(false);
+  }
+
+  private clearAllPickupState(): void {
+    this.shieldCharges = 0;
+    this.clearActivePickupEffects();
   }
 
   private playMovementSfx(previous: PlayerState, current: PlayerState): void {
