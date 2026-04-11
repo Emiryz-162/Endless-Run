@@ -37,6 +37,7 @@ export class Game {
   private readonly settingsModal: SettingsModal;
   private readonly audio:      AudioManager;
   private readonly perf: PerfSampler;
+  private readonly settingsButtonEl: HTMLButtonElement;
   private lastPlayerState: PlayerState;
   private deathSequenceTimer = 0;
   private deathFallVelocity = 0;
@@ -70,15 +71,12 @@ export class Game {
       },
     );
     this.menu       = new MainMenu(
+      () => this.startRunFromMenu(),
       () => {
-        this.audio.playUiClick();
-        this.startRunFromMenu();
-      },
-      () => {
-        this.audio.playUiClick();
         this.settings.triggerHaptic('light');
         this.settingsModal.open();
       },
+      () => this.audio.playUiClick(),
     );
     this.hud.setGameOverActions({
       onRestart: () => {
@@ -91,6 +89,7 @@ export class Game {
       },
     });
     this.perf       = new PerfSampler();
+    this.settingsButtonEl = document.getElementById('settings-button') as HTMLButtonElement;
 
     const library = new PatternLibrary();
     this.chunks   = new ChunkManager(this.renderer.scene, library);
@@ -169,6 +168,7 @@ export class Game {
     this.camera.setMenuRig(true);
     this.camera.setDeathFallFocus(false);
     this.camera.snap(this.lastPlayerState);
+    this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
     this.hud.hideOverlay();
     this.hud.setVisible(false);
     this.menu.show();
@@ -178,11 +178,23 @@ export class Game {
     this.settings.triggerHaptic('light');
     this.audio.playRestart();
     this.reset();
-    this.hud.setVisible(true);
+    this.settingsButtonEl.classList.add('ui-pending-entry');
     this.menu.hide();
+    this.playInGameTopUiEntrance();
     this.camera.setMenuRig(false);
     this.pausedBySettings = false;
     this.phase = GamePhase.PLAYING;
+  }
+
+  private playInGameTopUiEntrance(): void {
+    window.requestAnimationFrame(() => {
+      this.hud.setVisible(true);
+      this.settingsButtonEl.classList.remove('ui-drop-enter');
+      // Force reflow so animation can replay on every run start.
+      void this.settingsButtonEl.offsetHeight;
+      this.settingsButtonEl.classList.remove('ui-pending-entry');
+      this.settingsButtonEl.classList.add('ui-drop-enter');
+    });
   }
 
   private restartFromGameOver(): void {

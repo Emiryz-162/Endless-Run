@@ -64,18 +64,7 @@ export class Renderer {
   }
 
   private setupSkyVisuals(): void {
-    this.textureLoader.load(
-      '/assets/sky/textures/sky_day_equirect.jpg',
-      (texture) => {
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.mapping = THREE.EquirectangularReflectionMapping;
-        this.scene.background = texture;
-      },
-      undefined,
-      (err) => {
-        console.warn('[Renderer] Sky texture load failed, using fallback background.', err);
-      },
-    );
+    this.scene.background = this.createSoftSkyBackgroundTexture();
 
     const cloudTextures = [
       '/assets/sky/textures/cloud_soft_01.png',
@@ -132,6 +121,54 @@ export class Renderer {
       layer.map.offset.x = (layer.map.offset.x + layer.speedU) % 1;
       layer.map.offset.y = (layer.map.offset.y + layer.speedV) % 1;
     }
+  }
+
+  private createSoftSkyBackgroundTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 2048;
+    canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      const data = new Uint8Array([120, 215, 255, 255]);
+      const fallback = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+      fallback.colorSpace = THREE.SRGBColorSpace;
+      fallback.mapping = THREE.EquirectangularReflectionMapping;
+      fallback.needsUpdate = true;
+      return fallback;
+    }
+
+    const w = canvas.width;
+    const h = canvas.height;
+
+    const skyGradient = ctx.createLinearGradient(0, 0, 0, h);
+    skyGradient.addColorStop(0, '#9be8ff');
+    skyGradient.addColorStop(0.46, '#68d7ff');
+    skyGradient.addColorStop(1, '#49c5f6');
+    ctx.fillStyle = skyGradient;
+    ctx.fillRect(0, 0, w, h);
+
+    const sunGlow = ctx.createRadialGradient(w * 0.28, h * 0.2, 0, w * 0.28, h * 0.2, h * 0.65);
+    sunGlow.addColorStop(0, 'rgba(255,255,255,0.38)');
+    sunGlow.addColorStop(0.4, 'rgba(255,255,255,0.14)');
+    sunGlow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, w, h);
+
+    const horizonGlow = ctx.createLinearGradient(0, h * 0.64, 0, h);
+    horizonGlow.addColorStop(0, 'rgba(240, 252, 255, 0)');
+    horizonGlow.addColorStop(1, 'rgba(240, 252, 255, 0.22)');
+    ctx.fillStyle = horizonGlow;
+    ctx.fillRect(0, 0, w, h);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.mapping = THREE.EquirectangularReflectionMapping;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    texture.needsUpdate = true;
+    return texture;
   }
 
   private makeCloudCutoutTexture(texture: THREE.Texture): THREE.Texture {
