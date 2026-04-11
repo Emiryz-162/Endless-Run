@@ -31,6 +31,9 @@ export class PlayerVisual {
   private wasGrounded = true;
   private landingPunch = 0;
   private currentLean = 0;
+  private jumpFlipActive = false;
+  private jumpFlipAngle = 0;
+  private jumpFlipDirection = 1;
   private shieldEnabled = false;
   private shieldGhostMode = false;
   private shieldFxPhase = 0;
@@ -99,12 +102,19 @@ export class PlayerVisual {
   private updateSecondaryMotion(dt: number, state: PlayerState, phase: GamePhase): void {
     const A = CONFIG.CHARACTER_ANIM;
     const safeDt = Math.max(dt, 1 / 240);
+    const startedJump = this.wasGrounded && !state.isGrounded && state.jumpVelocity > 0.35;
 
     if (!this.wasGrounded && state.isGrounded) {
       this.landingPunch = 1;
+      this.jumpFlipActive = false;
     }
     this.wasGrounded = state.isGrounded;
     this.landingPunch = Math.max(0, this.landingPunch - dt * A.LAND_PUNCH_DECAY);
+
+    if (startedJump && Math.random() < A.JUMP_FLIP_CHANCE) {
+      this.jumpFlipActive = true;
+      this.jumpFlipDirection = Math.random() < 0.5 ? -1 : 1;
+    }
 
     const lateralVelocity = (state.lateralOffset - this.prevLateralOffset) / safeDt;
     this.prevLateralOffset = state.lateralOffset;
@@ -116,7 +126,15 @@ export class PlayerVisual {
     this.currentLean += (leanTarget - this.currentLean) * leanBlend;
     this.modelAnchor.rotation.z = this.currentLean;
 
+    if (phase === GamePhase.PLAYING && !state.isGrounded && this.jumpFlipActive) {
+      this.jumpFlipAngle += dt * A.JUMP_FLIP_SPEED * this.jumpFlipDirection;
+    } else {
+      this.jumpFlipAngle += (0 - this.jumpFlipAngle) * Math.min(A.JUMP_FLIP_RESET_LERP * dt, 1);
+    }
+    this.modelAnchor.rotation.x = this.jumpFlipAngle;
+
     if (!state.isAlive || phase === GamePhase.DEAD) {
+      this.jumpFlipActive = false;
       this._targetScale.set(A.DEATH_SCALE_XZ, A.DEATH_SCALE_Y, A.DEATH_SCALE_XZ);
       this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y - A.DEATH_DROP;
     } else if (phase !== GamePhase.PLAYING) {
