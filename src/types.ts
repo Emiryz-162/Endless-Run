@@ -11,6 +11,7 @@ export const enum Surface {
 export const enum GamePhase {
   MENU     = 'menu',
   PLAYING  = 'playing',
+  PAUSED   = 'paused',
   DYING    = 'dying',
   DEAD     = 'dead',
   RESTART  = 'restart',

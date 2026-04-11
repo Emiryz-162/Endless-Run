@@ -1,5 +1,11 @@
 import { GameSettings, GameSettingsState } from '../settings/GameSettings';
 
+interface SettingsModalCallbacks {
+  onOpen?: () => void;
+  onClose?: () => void;
+  onMainMenu?: () => void;
+}
+
 function requireElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
   if (!element) {
@@ -13,21 +19,26 @@ export class SettingsModal {
   private readonly panel: HTMLElement;
   private readonly openButton: HTMLButtonElement;
   private readonly closeButton: HTMLButtonElement;
+  private readonly mainMenuButton: HTMLButtonElement;
   private readonly musicToggle: HTMLInputElement;
   private readonly fxToggle: HTMLInputElement;
   private readonly hapticsToggle: HTMLInputElement;
+  private readonly callbacks: SettingsModalCallbacks;
 
   constructor(
     private readonly settings: GameSettings,
     private readonly onUiClick: () => void,
+    callbacks: SettingsModalCallbacks = {},
   ) {
     this.root = requireElement<HTMLElement>('settings-modal');
     this.panel = requireElement<HTMLElement>('settings-panel');
     this.openButton = requireElement<HTMLButtonElement>('settings-button');
     this.closeButton = requireElement<HTMLButtonElement>('settings-close');
+    this.mainMenuButton = requireElement<HTMLButtonElement>('settings-main-menu');
     this.musicToggle = requireElement<HTMLInputElement>('settings-music');
     this.fxToggle = requireElement<HTMLInputElement>('settings-fx');
     this.hapticsToggle = requireElement<HTMLInputElement>('settings-haptics');
+    this.callbacks = callbacks;
 
     this.attachEvents();
     this.settings.subscribe((state) => this.sync(state));
@@ -75,6 +86,13 @@ export class SettingsModal {
       this.settings.setHapticsEnabled(this.hapticsToggle.checked);
       this.settings.triggerHaptic('light');
     });
+
+    this.mainMenuButton.addEventListener('click', () => {
+      this.onUiClick();
+      this.settings.triggerHaptic('light');
+      this.close();
+      this.callbacks.onMainMenu?.();
+    });
   }
 
   private sync(state: GameSettingsState): void {
@@ -84,11 +102,19 @@ export class SettingsModal {
   }
 
   open(): void {
+    if (!this.root.classList.contains('hidden')) return;
     this.root.classList.remove('hidden');
     this.panel.focus();
+    this.callbacks.onOpen?.();
   }
 
   close(): void {
+    if (this.root.classList.contains('hidden')) return;
     this.root.classList.add('hidden');
+    this.callbacks.onClose?.();
+  }
+
+  isOpen(): boolean {
+    return !this.root.classList.contains('hidden');
   }
 }

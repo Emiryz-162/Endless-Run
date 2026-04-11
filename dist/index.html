@@ -458,6 +458,35 @@
         outline-offset: 2px;
       }
 
+      .settings-footer {
+        margin-top: 12px;
+      }
+
+      #settings-main-menu {
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #b3ff93 0%, #7cf067 100%);
+        color: #114617;
+        font-family: var(--font-ui);
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        padding: 10px 12px;
+        box-shadow: 0 5px 0 rgba(20, 89, 28, 0.72), 0 10px 14px rgba(0, 0, 0, 0.2);
+        cursor: pointer;
+        transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+      }
+
+      #settings-main-menu:hover {
+        filter: brightness(1.05);
+      }
+
+      #settings-main-menu:active {
+        transform: translateY(2px);
+        box-shadow: 0 3px 0 rgba(20, 89, 28, 0.72), 0 7px 10px rgba(0, 0, 0, 0.17);
+      }
+
       .hidden {
         display: none;
       }
@@ -481,7 +510,7 @@
         }
       }
     </style>
-    <script type="module" crossorigin src="/assets/index-oyjpWKMv.js"></script>
+    <script type="module" crossorigin src="/assets/index-lH4fIn02.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/three-GksPR3FL.js">
   </head>
   <body>
@@ -526,7 +555,10 @@
           <span>Haptics</span>
           <input id="settings-haptics" type="checkbox" />
         </label>
+        <div class="settings-footer">
+          <button id="settings-main-menu" type="button">Main Menu</button>
+        </div>
       </div>
-    </div>
+    </div>
   </body>
 </html>

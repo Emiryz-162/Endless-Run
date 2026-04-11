@@ -49,6 +49,7 @@ export class Game {
   private shieldCharges = 0;
   private slowTimeTimer = 0;
   private miniDashTimer = 0;
+  private pausedBySettings = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.loop       = new GameLoop();
@@ -59,7 +60,15 @@ export class Game {
     this.hud        = new HUD();
     this.settings   = new GameSettings();
     this.audio      = new AudioManager(this.settings);
-    this.settingsModal = new SettingsModal(this.settings, () => this.audio.playUiClick());
+    this.settingsModal = new SettingsModal(
+      this.settings,
+      () => this.audio.playUiClick(),
+      {
+        onOpen: () => this.onSettingsOpened(),
+        onClose: () => this.onSettingsClosed(),
+        onMainMenu: () => this.returnToMenuFromSettings(),
+      },
+    );
     this.menu       = new MainMenu(
       () => {
         this.audio.playUiClick();
@@ -109,6 +118,10 @@ export class Game {
         this.tickPlaying(dt, input);
         break;
 
+      case GamePhase.PAUSED:
+        this.tickPaused();
+        break;
+
       case GamePhase.DYING:
         this.tickDying(dt);
         break;
@@ -123,7 +136,9 @@ export class Game {
         break;
     }
 
-    this.playerVisual.update(dt, this.lastPlayerState, this.phase);
+    if (this.phase !== GamePhase.PAUSED) {
+      this.playerVisual.update(dt, this.lastPlayerState, this.phase);
+    }
     this.input.clearOneShot();
     this.renderer.render();
 
@@ -144,8 +159,13 @@ export class Game {
     }
   }
 
+  private tickPaused(): void {
+    // Intentional no-op: simulation is frozen while settings modal is open in-game.
+  }
+
   private enterMenu(): void {
     this.phase = GamePhase.MENU;
+    this.pausedBySettings = false;
     this.camera.setMenuRig(true);
     this.camera.setDeathFallFocus(false);
     this.camera.snap(this.lastPlayerState);
@@ -161,6 +181,7 @@ export class Game {
     this.hud.setVisible(true);
     this.menu.hide();
     this.camera.setMenuRig(false);
+    this.pausedBySettings = false;
     this.phase = GamePhase.PLAYING;
   }
 
@@ -168,6 +189,7 @@ export class Game {
     this.settings.triggerHaptic('light');
     this.audio.playRestart();
     this.hud.hideOverlay();
+    this.pausedBySettings = false;
     this.phase = GamePhase.RESTART;
   }
 
@@ -176,6 +198,25 @@ export class Game {
     this.audio.playRestart();
     this.reset();
     this.enterMenu();
+  }
+
+  private returnToMenuFromSettings(): void {
+    this.pausedBySettings = false;
+    this.reset();
+    this.enterMenu();
+  }
+
+  private onSettingsOpened(): void {
+    if (this.phase !== GamePhase.PLAYING) return;
+    this.pausedBySettings = true;
+    this.phase = GamePhase.PAUSED;
+  }
+
+  private onSettingsClosed(): void {
+    if (this.phase !== GamePhase.PAUSED) return;
+    if (!this.pausedBySettings) return;
+    this.pausedBySettings = false;
+    this.phase = GamePhase.PLAYING;
   }
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
@@ -333,6 +374,7 @@ export class Game {
     this.deathShouldFall = false;
     this.deathUiShown = false;
     this.deathFinalScore = 0;
+    this.pausedBySettings = false;
     this.camera.setDeathFallFocus(false);
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.playerVisual.setShieldState(false, false);
