@@ -16,6 +16,7 @@ import { AudioManager } from './audio/AudioManager';
 import { GameSettings } from './settings/GameSettings';
 import { SettingsModal } from './ui/SettingsModal';
 import { MainMenu } from './ui/MainMenu';
+import { SpeedLinesOverlay } from './ui/SpeedLinesOverlay';
 
 // Top-level orchestrator. Owns all systems, drives the state machine.
 // Nothing outside this class wires systems together.
@@ -37,6 +38,7 @@ export class Game {
   private readonly settingsModal: SettingsModal;
   private readonly audio:      AudioManager;
   private readonly perf: PerfSampler;
+  private readonly speedLines: SpeedLinesOverlay;
   private readonly settingsButtonEl: HTMLButtonElement;
   private lastPlayerState: PlayerState;
   private deathSequenceTimer = 0;
@@ -51,6 +53,7 @@ export class Game {
   private slowTimeTimer = 0;
   private miniDashTimer = 0;
   private pausedBySettings = false;
+  private speedLineIntensity = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.loop       = new GameLoop();
@@ -88,6 +91,7 @@ export class Game {
       },
     });
     this.perf       = new PerfSampler();
+    this.speedLines = new SpeedLinesOverlay();
     this.settingsButtonEl = document.getElementById('settings-button') as HTMLButtonElement;
 
     const library = new PatternLibrary();
@@ -110,6 +114,7 @@ export class Game {
     switch (this.phase) {
       case GamePhase.MENU:
         this.tickMenu(dt, input);
+        this.speedLineIntensity = 0;
         break;
 
       case GamePhase.PLAYING:
@@ -118,19 +123,23 @@ export class Game {
 
       case GamePhase.PAUSED:
         this.tickPaused();
+        this.speedLineIntensity = 0;
         break;
 
       case GamePhase.DYING:
         this.tickDying(dt);
+        this.speedLineIntensity = 0;
         break;
 
       case GamePhase.DEAD:
         this.tickDead(dt, input);
+        this.speedLineIntensity = 0;
         break;
 
       case GamePhase.RESTART:
         this.reset();
         this.phase = GamePhase.PLAYING;
+        this.speedLineIntensity = 0;
         break;
     }
 
@@ -138,6 +147,7 @@ export class Game {
       this.playerVisual.update(dt, this.lastPlayerState, this.phase);
     }
     this.input.clearOneShot();
+    this.speedLines.update(dt, this.speedLineIntensity);
     this.renderer.render();
 
     const perfSnapshot = this.perf.sample(
@@ -271,6 +281,7 @@ export class Game {
 
     // Update HUD overlay
     this.hud.update(state, diff.speed, this.buildHudEffectsState());
+    this.speedLineIntensity = this.computeSpeedLineIntensity(diff.speed);
 
     // Death check
     if (!state.isAlive) {
@@ -385,6 +396,7 @@ export class Game {
     this.deathUiShown = false;
     this.deathFinalScore = 0;
     this.pausedBySettings = false;
+    this.speedLineIntensity = 0;
     this.camera.setDeathFallFocus(false);
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.playerVisual.setShieldState(false, false);
@@ -490,5 +502,13 @@ export class Game {
     if (typeof w.submitScore === 'function') {
       w.submitScore(score);
     }
+  }
+
+  private computeSpeedLineIntensity(speed: number): number {
+    const minSpeed = CONFIG.DIFFICULTY.SPEED_MIN * CONFIG.PICKUPS.SLOW_TIME_SPEED_MULTIPLIER;
+    const maxSpeed = CONFIG.DIFFICULTY.SPEED_MAX * CONFIG.PICKUPS.DASH_SPEED_MULTIPLIER;
+    const span = Math.max(0.001, maxSpeed - minSpeed);
+    const normalized = (speed - minSpeed) / span;
+    return Math.max(0, Math.min(1, normalized));
   }
 }

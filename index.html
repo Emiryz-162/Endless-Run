@@ -46,6 +46,16 @@
         touch-action: none;
       }
 
+      #speed-lines {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 8;
+        mix-blend-mode: screen;
+      }
+
       #hud {
         position: absolute;
         top: calc(var(--ui-top-safe) + env(safe-area-inset-top, 0px));
@@ -583,6 +593,7 @@
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
+    <canvas id="speed-lines"></canvas>
     <section id="main-menu">
       <div id="main-menu-logo">Run 3 Endless</div>
       <p id="main-menu-subtitle">Arcade endless tunnel run</p>
