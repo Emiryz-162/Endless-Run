@@ -27,6 +27,7 @@ export class FootCloudEffectSystem {
   private readonly particles: CloudParticle[] = [];
   private cursor = 0;
   private readonly forward = new THREE.Vector3(0, 0, -1);
+  private qualityDensity = 1;
 
   constructor(private readonly scene: THREE.Scene) {
     this.loadTextures();
@@ -38,7 +39,9 @@ export class FootCloudEffectSystem {
 
     const inward = SurfaceSystem.inwardNormal(surface);
     const lateral = SurfaceSystem.lateralAxis(surface);
-    const count = this.randomInt(CONFIG.EFFECTS.FOOT_CLOUD_BURST_MIN, CONFIG.EFFECTS.FOOT_CLOUD_BURST_MAX);
+    const baseCount = this.randomInt(CONFIG.EFFECTS.FOOT_CLOUD_BURST_MIN, CONFIG.EFFECTS.FOOT_CLOUD_BURST_MAX);
+    const count = Math.round(baseCount * this.qualityDensity);
+    if (count <= 0) return;
 
     for (let i = 0; i < count; i++) {
       const particle = this.acquireParticle();
@@ -184,5 +187,9 @@ export class FootCloudEffectSystem {
 
   private randomInt(min: number, max: number): number {
     return min + Math.floor(Math.random() * (max - min + 1));
+  }
+
+  setGraphicsQuality(density: number): void {
+    this.qualityDensity = Math.max(0, Math.min(1, density));
   }
 }

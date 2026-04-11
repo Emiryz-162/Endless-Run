@@ -647,6 +647,25 @@
         outline-offset: 2px;
       }
 
+      .settings-row select {
+        border: 1px solid rgba(198, 255, 193, 0.5);
+        border-radius: 10px;
+        background: linear-gradient(180deg, #41574a 0%, #2a3b30 100%);
+        color: #ecffdf;
+        font-family: var(--font-ui);
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        min-width: 104px;
+        padding: 6px 10px;
+        cursor: pointer;
+      }
+
+      .settings-row select:focus-visible {
+        outline: 2px solid #d7ffd1;
+        outline-offset: 2px;
+      }
+
       .settings-footer {
         margin-top: 12px;
       }
@@ -927,6 +946,14 @@
         <label class="settings-row" for="settings-haptics">
           <span>Haptics</span>
           <input id="settings-haptics" type="checkbox" />
+        </label>
+        <label class="settings-row" for="settings-graphics">
+          <span>Graphics</span>
+          <select id="settings-graphics">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
         </label>
         <div class="settings-footer">
           <button id="settings-main-menu" type="button">Main Menu</button>

@@ -67,6 +67,7 @@ export class ChunkManager {
   private tutorialPickupStartChunk = Number.POSITIVE_INFINITY;
   private tutorialPickupEndChunk = Number.POSITIVE_INFINITY;
   private tutorialPickupType: PickupType | -1 = -1;
+  private decorationDensityScale = 1;
   private readonly pickupLastChunkByType: [number, number, number, number] = [
     ChunkManager.RECENT_PICKUP_INIT,
     ChunkManager.RECENT_PICKUP_INIT,
@@ -88,6 +89,7 @@ export class ChunkManager {
       CONFIG.CHUNK_POOL_SIZE,
     );
 
+    Chunk.setDecorationDensityScale(this.decorationDensityScale);
     this.spawnInitialChunks();
   }
 
@@ -204,6 +206,17 @@ export class ChunkManager {
 
   get activeChunkCount(): number {
     return this.active.length;
+  }
+
+  setDecorationDensityScale(scale: number): void {
+    const clamped = Math.max(0, Math.min(1, scale));
+    if (Math.abs(clamped - this.decorationDensityScale) < 0.0001) return;
+
+    this.decorationDensityScale = clamped;
+    Chunk.setDecorationDensityScale(clamped);
+    for (const chunk of this.active) {
+      chunk.refreshDecorationDensity();
+    }
   }
 
   private spawnInitialChunks(): void {

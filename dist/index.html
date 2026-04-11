@@ -140,6 +140,79 @@
         text-shadow: 0 2px 8px rgba(0, 0, 0, 0.34);
       }
 
+      #main-menu-character-controls {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .main-menu-char-arrow {
+        position: absolute;
+        top: 52%;
+        width: clamp(54px, 9vw, 72px);
+        height: clamp(54px, 9vw, 72px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #b7ff8f 0%, #74df61 100%);
+        box-shadow: 0 6px 0 rgba(23, 92, 33, 0.75), 0 12px 20px rgba(0, 0, 0, 0.24);
+        cursor: pointer;
+        pointer-events: auto;
+        transform: translateY(-50%);
+        transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+      }
+
+      .main-menu-char-arrow img {
+        width: clamp(26px, 4vw, 34px);
+        height: auto;
+        pointer-events: none;
+        filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.2));
+      }
+
+      .main-menu-char-arrow:hover {
+        filter: brightness(1.07);
+      }
+
+      .main-menu-char-arrow:active {
+        transform: translateY(calc(-50% + 2px));
+        box-shadow: 0 4px 0 rgba(23, 92, 33, 0.75), 0 8px 14px rgba(0, 0, 0, 0.22);
+      }
+
+      #main-menu-char-prev {
+        left: clamp(16px, 7vw, 88px);
+      }
+
+      #main-menu-char-next {
+        right: clamp(16px, 7vw, 88px);
+      }
+
+      #main-menu-char-next img {
+        transform: rotate(180deg);
+      }
+
+      #main-menu-char-name {
+        display: none;
+        position: absolute;
+        top: calc(52% + 56px);
+        left: 50%;
+        transform: translateX(-50%);
+        min-width: 132px;
+        text-align: center;
+        color: #d6ffe3;
+        font-size: clamp(14px, 3.8vw, 19px);
+        font-family: var(--font-ui);
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+        background: rgba(9, 48, 18, 0.34);
+        border: 1px solid rgba(187, 255, 174, 0.48);
+        border-radius: 999px;
+        padding: 4px 12px;
+      }
+
       @keyframes menu-logo-float {
         0% { transform: translateX(-50%) translateY(0); }
         50% { transform: translateX(-50%) translateY(-6px); }
@@ -149,7 +222,7 @@
       #main-menu-cta {
         position: absolute;
         left: 50%;
-        bottom: calc(170px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(98px + env(safe-area-inset-bottom, 0px));
         transform: translateX(-50%);
         width: min(380px, calc(100% - 24px));
         display: grid;
@@ -169,6 +242,12 @@
       #main-menu.menu-leaving #main-menu-tutorial,
       #main-menu.menu-leaving #main-menu-settings {
         animation: menu-cta-out 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+      }
+
+      #main-menu.menu-leaving #main-menu-char-prev,
+      #main-menu.menu-leaving #main-menu-char-next,
+      #main-menu.menu-leaving #main-menu-char-name {
+        animation: menu-cta-out 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
       }
 
       #main-menu.menu-leaving #main-menu-tutorial {
@@ -568,6 +647,25 @@
         outline-offset: 2px;
       }
 
+      .settings-row select {
+        border: 1px solid rgba(198, 255, 193, 0.5);
+        border-radius: 10px;
+        background: linear-gradient(180deg, #41574a 0%, #2a3b30 100%);
+        color: #ecffdf;
+        font-family: var(--font-ui);
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        min-width: 104px;
+        padding: 6px 10px;
+        cursor: pointer;
+      }
+
+      .settings-row select:focus-visible {
+        outline: 2px solid #d7ffd1;
+        outline-offset: 2px;
+      }
+
       .settings-footer {
         margin-top: 12px;
       }
@@ -739,8 +837,32 @@
 
         #main-menu-cta {
           width: min(320px, calc(100% - 24px));
-          bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(62px + env(safe-area-inset-bottom, 0px));
           gap: 18px;
+        }
+
+        .main-menu-char-arrow {
+          top: 50%;
+          width: 52px;
+          height: 52px;
+        }
+
+        .main-menu-char-arrow img {
+          width: 24px;
+        }
+
+        #main-menu-char-prev {
+          left: 10px;
+        }
+
+        #main-menu-char-next {
+          right: 10px;
+        }
+
+        #main-menu-char-name {
+          top: calc(50% + 50px);
+          font-size: 14px;
+          min-width: 118px;
         }
 
         .tutorial-zone {
@@ -753,7 +875,7 @@
         }
       }
     </style>
-    <script type="module" crossorigin src="/assets/index-BHxcI0RE.js"></script>
+    <script type="module" crossorigin src="/assets/index-kUXqtMIm.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/three-D5Fj3caW.js">
   </head>
   <body>
@@ -762,6 +884,11 @@
     <section id="main-menu">
       <div id="main-menu-logo">Run 3 Endless</div>
       <p id="main-menu-subtitle">Arcade endless tunnel run</p>
+      <div id="main-menu-character-controls">
+        <button id="main-menu-char-prev" class="main-menu-char-arrow" type="button" aria-label="Previous character"><img src="/assets/icons/arrow.svg" alt="" aria-hidden="true" /></button>
+        <button id="main-menu-char-next" class="main-menu-char-arrow" type="button" aria-label="Next character"><img src="/assets/icons/arrow.svg" alt="" aria-hidden="true" /></button>
+        <div id="main-menu-char-name">Rabbit</div>
+      </div>
       <div id="main-menu-cta">
         <button id="main-menu-play" type="button">Play Run</button>
         <button id="main-menu-tutorial" type="button">Tutorial</button>
@@ -821,6 +948,14 @@
         <label class="settings-row" for="settings-haptics">
           <span>Haptics</span>
           <input id="settings-haptics" type="checkbox" />
+        </label>
+        <label class="settings-row" for="settings-graphics">
+          <span>Graphics</span>
+          <select id="settings-graphics">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
         </label>
         <div class="settings-footer">
           <button id="settings-main-menu" type="button">Main Menu</button>

@@ -11,6 +11,7 @@ export class Renderer {
   private readonly textureLoader = new THREE.TextureLoader();
   private readonly cloudDome = new THREE.Group();
   private readonly cloudLayers: Array<{
+    mesh: THREE.Mesh;
     map: THREE.Texture;
     speedU: number;
     speedV: number;
@@ -18,6 +19,9 @@ export class Renderer {
   private readonly cloudLayerGeo = new THREE.SphereGeometry(180, 20, 12);
   private readonly cloudKeyThreshold = 0.22;
   private readonly cloudKeySoftness = 0.18;
+  private pixelRatioCap: number = CONFIG.PIXEL_RATIO_MAX;
+  private cloudLayerVisibleCount: number = CONFIG.GRAPHICS_QUALITY.HIGH.CLOUD_LAYER_COUNT;
+  private cloudMotionScale: number = CONFIG.GRAPHICS_QUALITY.HIGH.CLOUD_MOTION_SCALE;
 
   constructor(canvas: HTMLCanvasElement) {
     this.scene = new THREE.Scene();
@@ -40,7 +44,7 @@ export class Renderer {
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.PIXEL_RATIO_MAX));
+    this.applyPixelRatio();
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = false;  // PERF: no shadows
 
@@ -61,6 +65,14 @@ export class Renderer {
   render(): void {
     this.updateSkyVisuals();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  setGraphicsQuality(pixelRatioCap: number, cloudLayerCount: number, cloudMotionScale: number): void {
+    this.pixelRatioCap = Math.max(0.75, pixelRatioCap);
+    this.cloudLayerVisibleCount = Math.max(0, Math.floor(cloudLayerCount));
+    this.cloudMotionScale = Math.max(0, cloudMotionScale);
+    this.applyPixelRatio();
+    this.applyCloudVisibility();
   }
 
   private setupSkyVisuals(): void {
@@ -102,10 +114,12 @@ export class Renderer {
           layer.scale.setScalar(scalar);
           this.cloudDome.add(layer);
           this.cloudLayers.push({
+            mesh: layer,
             map: cloudTexture,
             speedU: 0.00008 + i * 0.00005,
             speedV: 0.00004 + i * 0.00003,
           });
+          this.applyCloudVisibility();
         },
         undefined,
         (err) => {
@@ -116,10 +130,17 @@ export class Renderer {
   }
 
   private updateSkyVisuals(): void {
+    this.applyCloudVisibility();
+    if (!this.cloudDome.visible) return;
+
     this.cloudDome.position.set(this.camera.position.x, this.camera.position.y, this.camera.position.z);
-    for (const layer of this.cloudLayers) {
-      layer.map.offset.x = (layer.map.offset.x + layer.speedU) % 1;
-      layer.map.offset.y = (layer.map.offset.y + layer.speedV) % 1;
+    if (this.cloudMotionScale <= 0) return;
+
+    const visibleCount = Math.max(0, Math.min(this.cloudLayerVisibleCount, this.cloudLayers.length));
+    for (let i = 0; i < visibleCount; i++) {
+      const layer = this.cloudLayers[i];
+      layer.map.offset.x = (layer.map.offset.x + layer.speedU * this.cloudMotionScale) % 1;
+      layer.map.offset.y = (layer.map.offset.y + layer.speedV * this.cloudMotionScale) % 1;
     }
   }
 
@@ -254,9 +275,21 @@ export class Renderer {
   private onResize(_canvas: HTMLCanvasElement): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.PIXEL_RATIO_MAX));
+    this.applyPixelRatio();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+  }
+
+  private applyCloudVisibility(): void {
+    const visibleCount = Math.max(0, Math.min(this.cloudLayerVisibleCount, this.cloudLayers.length));
+    this.cloudDome.visible = visibleCount > 0;
+    for (let i = 0; i < this.cloudLayers.length; i++) {
+      this.cloudLayers[i].mesh.visible = i < visibleCount;
+    }
+  }
+
+  private applyPixelRatio(): void {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.pixelRatioCap));
   }
 }

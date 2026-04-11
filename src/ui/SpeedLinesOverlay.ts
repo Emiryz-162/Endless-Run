@@ -27,6 +27,8 @@ export class SpeedLinesOverlay {
   private dpr = 1;
   private intensity = 0;
   private spawnAccumulator = 0;
+  private qualityDensity = 1;
+  private dprCap = 1.5;
 
   constructor() {
     this.canvas = requireElement<HTMLCanvasElement>('speed-lines');
@@ -63,7 +65,7 @@ export class SpeedLinesOverlay {
       CONFIG.EFFECTS.SPEED_LINES_SPAWN_RATE_MIN,
       CONFIG.EFFECTS.SPEED_LINES_SPAWN_RATE_MAX,
       this.intensity,
-    );
+    ) * this.qualityDensity;
     this.spawnAccumulator += dt * spawnRate;
     while (this.spawnAccumulator >= 1) {
       this.spawnAccumulator -= 1;
@@ -115,6 +117,7 @@ export class SpeedLinesOverlay {
   private spawnLine(): void {
     const slot = this.acquireLine();
     if (!slot) return;
+    if (this.qualityDensity <= 0) return;
 
     const intensity = this.intensity;
     const maxRadius = this.maxRadius();
@@ -129,17 +132,17 @@ export class SpeedLinesOverlay {
       CONFIG.EFFECTS.SPEED_LINES_LENGTH_MIN,
       CONFIG.EFFECTS.SPEED_LINES_LENGTH_MAX,
       intensity,
-    ) * this.randomRange(0.7, 1.25);
+    ) * this.randomRange(0.7, 1.25) * this.qualityDensity;
     slot.width = this.lerp(
       CONFIG.EFFECTS.SPEED_LINES_WIDTH_MIN,
       CONFIG.EFFECTS.SPEED_LINES_WIDTH_MAX,
       intensity,
-    ) * this.randomRange(0.8, 1.2);
+    ) * this.randomRange(0.8, 1.2) * this.qualityDensity;
     slot.alpha = this.lerp(
       CONFIG.EFFECTS.SPEED_LINES_ALPHA_MIN,
       CONFIG.EFFECTS.SPEED_LINES_ALPHA_MAX,
       intensity,
-    ) * this.randomRange(0.8, 1.2);
+    ) * this.randomRange(0.8, 1.2) * this.qualityDensity;
     slot.speed = this.lerp(
       CONFIG.EFFECTS.SPEED_LINES_SPEED_MIN,
       CONFIG.EFFECTS.SPEED_LINES_SPEED_MAX,
@@ -157,7 +160,7 @@ export class SpeedLinesOverlay {
   private resize(): void {
     this.width = Math.max(1, window.innerWidth);
     this.height = Math.max(1, window.innerHeight);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
     this.canvas.width = Math.max(1, Math.floor(this.width * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(this.height * this.dpr));
     this.canvas.style.width = `${this.width}px`;
@@ -183,5 +186,11 @@ export class SpeedLinesOverlay {
 
   private randomRange(min: number, max: number): number {
     return min + (max - min) * Math.random();
+  }
+
+  setGraphicsQuality(density: number, dprCap: number): void {
+    this.qualityDensity = this.clamp(density, 0, 1);
+    this.dprCap = Math.max(0.75, dprCap);
+    this.resize();
   }
 }

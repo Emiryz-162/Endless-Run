@@ -217,6 +217,7 @@ export class Chunk {
   private static mushroomScale = 1;
   private static treeScale = 1;
   private static thornScale = 1;
+  private static decorationDensityScale = 1;
   private static mushroomHitRadius: number = TW * 0.25;
   private static mushroomHitHalfDepth: number = TW * 0.25;
   private static mushroomHitHeight: number = CONFIG.MUSHROOM_MODEL_HEIGHT;
@@ -383,11 +384,14 @@ export class Chunk {
 
     for (const grassMesh of this.grassDecorInstances) {
       grassMesh.count = 0;
+      grassMesh.visible = false;
       grassMesh.instanceMatrix.needsUpdate = true;
     }
     this.flowerDecorInstances.count = 0;
+    this.flowerDecorInstances.visible = false;
     this.flowerDecorInstances.instanceMatrix.needsUpdate = true;
     this.flowerAltDecorInstances.count = 0;
+    this.flowerAltDecorInstances.visible = false;
     this.flowerAltDecorInstances.instanceMatrix.needsUpdate = true;
     for (const pickupMesh of this.pickupInstances) {
       pickupMesh.count = 0;
@@ -400,6 +404,14 @@ export class Chunk {
     for (const slot of this.obstacleSlots) {
       this.clearObstacleSlot(slot);
     }
+  }
+
+  static setDecorationDensityScale(scale: number): void {
+    this.decorationDensityScale = THREE.MathUtils.clamp(scale, 0, 1);
+  }
+
+  refreshDecorationDensity(): void {
+    this.rebuildDecorationInstances();
   }
 
   updateObstacles(elapsedTime: number, dt: number): void {
@@ -506,11 +518,6 @@ export class Chunk {
 
     let obstacleSlotIdx = 0;
     this.pickupSlots.length = 0;
-    for (let i = 0; i < GRASS_VARIANT_COUNT; i++) {
-      this.decorationCursor.grass[i] = 0;
-    }
-    this.decorationCursor.flower = 0;
-    this.decorationCursor.flowerAlt = 0;
 
     for (let s = 0; s < 4; s++) {
       const surface = s as Surface;
@@ -529,7 +536,6 @@ export class Chunk {
         const localZ = -CL / 2;
         this.placeTile(surface, lateral, localZ);
         instanced.setMatrixAt(t, this.tileDummy.matrix);
-        this.scatterDecorationsOnTile(surface, lateral, localZ, s, t);
 
         if (tile.pickupType >= 0 && this.pickupSlots.length < MAX_PICKUPS_PER_CHUNK) {
           this.pickupSlots.push({
@@ -562,17 +568,43 @@ export class Chunk {
       this.clearObstacleSlot(this.obstacleSlots[i]);
     }
 
+    this.rebuildDecorationInstances();
+
+    this.rebuildPickupInstances();
+  }
+
+  private rebuildDecorationInstances(): void {
+    for (let i = 0; i < GRASS_VARIANT_COUNT; i++) {
+      this.decorationCursor.grass[i] = 0;
+    }
+    this.decorationCursor.flower = 0;
+    this.decorationCursor.flowerAlt = 0;
+
+    if (CONFIG.DECORATION.ENABLED && this.isActive && this.data) {
+      const localZ = -CL / 2;
+      for (let s = 0; s < 4; s++) {
+        const surface = s as Surface;
+        const surfaceRow = this.data.surfaces[s];
+        for (let t = 0; t < N; t++) {
+          if (!surfaceRow[t].hasTile) continue;
+          const lateral = -W + TW * 0.5 + t * TW;
+          this.scatterDecorationsOnTile(surface, lateral, localZ, s, t);
+        }
+      }
+    }
+
     for (let i = 0; i < this.grassDecorInstances.length; i++) {
       const grassMesh = this.grassDecorInstances[i];
       grassMesh.count = this.decorationCursor.grass[i] ?? 0;
+      grassMesh.visible = grassMesh.count > 0;
       grassMesh.instanceMatrix.needsUpdate = true;
     }
     this.flowerDecorInstances.count = this.decorationCursor.flower;
+    this.flowerDecorInstances.visible = this.flowerDecorInstances.count > 0;
     this.flowerDecorInstances.instanceMatrix.needsUpdate = true;
     this.flowerAltDecorInstances.count = this.decorationCursor.flowerAlt;
+    this.flowerAltDecorInstances.visible = this.flowerAltDecorInstances.count > 0;
     this.flowerAltDecorInstances.instanceMatrix.needsUpdate = true;
-
-    this.rebuildPickupInstances();
   }
 
   private scatterDecorationsOnTile(
@@ -584,7 +616,13 @@ export class Chunk {
   ): void {
     if (!CONFIG.DECORATION.ENABLED) return;
 
-    for (let i = 0; i < CONFIG.DECORATION.GRASS_PER_TILE; i++) {
+    const grassPerTile = this.resolveDecorCountPerTile(
+      CONFIG.DECORATION.GRASS_PER_TILE,
+      surfaceIdx,
+      tileIdx,
+      DECOR_SALT_GRASS ^ 0x4f127a95,
+    );
+    for (let i = 0; i < grassPerTile; i++) {
       const slot = i + 1;
       const preferredVariant = Math.floor(
         this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_GRASS ^ 0x2bb4d1a7) * GRASS_VARIANT_COUNT,
@@ -626,7 +664,13 @@ export class Chunk {
       );
     }
 
-    for (let i = 0; i < CONFIG.DECORATION.FLOWERS_PER_TILE; i++) {
+    const flowersPerTile = this.resolveDecorCountPerTile(
+      CONFIG.DECORATION.FLOWERS_PER_TILE,
+      surfaceIdx,
+      tileIdx,
+      DECOR_SALT_FLOWER ^ 0x58f12cc7,
+    );
+    for (let i = 0; i < flowersPerTile; i++) {
       const slot = i + 1;
       const useAlt =
         this.decorRand01(surfaceIdx, tileIdx, slot, DECOR_SALT_FLOWER ^ 0x775b6a05) < CONFIG.DECORATION.FLOWER_ALT_RATIO;
@@ -673,6 +717,15 @@ export class Chunk {
         this.decorationCursor.flower++;
       }
     }
+  }
+
+  private resolveDecorCountPerTile(baseCount: number, surfaceIdx: number, tileIdx: number, salt: number): number {
+    const scaled = baseCount * Chunk.decorationDensityScale;
+    const whole = Math.floor(scaled);
+    const fraction = scaled - whole;
+    if (fraction <= 0) return whole;
+    const bonus = this.decorRand01(surfaceIdx, tileIdx, 0, salt) < fraction ? 1 : 0;
+    return whole + bonus;
   }
 
   private writeDecorationInstance(

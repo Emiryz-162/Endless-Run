@@ -22,7 +22,7 @@ import { PerfSampler } from './core/PerfSampler';
 import { SurfaceSystem } from './player/SurfaceSystem';
 import { CONFIG } from './config';
 import { AudioManager } from './audio/AudioManager';
-import { GameSettings } from './settings/GameSettings';
+import { GameSettings, GraphicsQuality } from './settings/GameSettings';
 import { SettingsModal } from './ui/SettingsModal';
 import { MainMenu } from './ui/MainMenu';
 import { SpeedLinesOverlay } from './ui/SpeedLinesOverlay';
@@ -68,6 +68,7 @@ export class Game {
   private phase: GamePhase = GamePhase.MENU;
   private readonly characterCycle: readonly PlayerCharacterId[] = ['rabbit', 'raccoon', 'dog'];
   private selectedCharacter: PlayerCharacterId = 'rabbit';
+  private appliedGraphicsQuality: GraphicsQuality | null = null;
 
   private readonly loop:       GameLoop;
   private readonly renderer:   Renderer;
@@ -98,6 +99,7 @@ export class Game {
   private shieldCharges = 0;
   private slowTimeTimer = 0;
   private miniDashTimer = 0;
+  private miniDashFxBurstCooldown = 0;
   private pausedBySettings = false;
   private speedLineIntensity = 0;
   private tutorialStage: TutorialStage = 'intro';
@@ -198,6 +200,7 @@ export class Game {
     this.player   = new PlayerController();
     this.playerVisual = new PlayerVisual(this.renderer.scene);
     this.applySelectedCharacter();
+    this.settings.subscribe((state) => this.applyGraphicsQuality(state.graphicsQuality));
     this.lastPlayerState = this.player.state;
     this.playerVisual.syncFromState(this.lastPlayerState);
 
@@ -296,6 +299,29 @@ export class Game {
     if (character === 'raccoon') return 'Raccoon';
     if (character === 'dog') return 'Dog';
     return 'Rabbit';
+  }
+
+  private applyGraphicsQuality(quality: GraphicsQuality): void {
+    if (quality === this.appliedGraphicsQuality) return;
+
+    const profile = this.getGraphicsQualityProfile(quality);
+    this.renderer.setGraphicsQuality(
+      profile.PIXEL_RATIO_CAP,
+      profile.CLOUD_LAYER_COUNT,
+      profile.CLOUD_MOTION_SCALE,
+    );
+    this.chunks.setDecorationDensityScale(profile.DECOR_DENSITY);
+    this.speedLines.setGraphicsQuality(profile.SPEED_LINES_DENSITY, profile.SPEED_LINES_DPR_CAP);
+    this.playerVisual.setEffectQuality(profile.FOOT_CLOUD_DENSITY, profile.ROCKET_SPARK_DENSITY);
+    this.appliedGraphicsQuality = quality;
+  }
+
+  private getGraphicsQualityProfile(
+    quality: GraphicsQuality,
+  ): (typeof CONFIG.GRAPHICS_QUALITY)[keyof typeof CONFIG.GRAPHICS_QUALITY] {
+    if (quality === 'low') return CONFIG.GRAPHICS_QUALITY.LOW;
+    if (quality === 'medium') return CONFIG.GRAPHICS_QUALITY.MEDIUM;
+    return CONFIG.GRAPHICS_QUALITY.HIGH;
   }
 
   private enterMenu(): void {
@@ -782,6 +808,7 @@ export class Game {
     if (state.collectedPickup >= 0) {
       this.applyCollectedPickup(state.collectedPickup, state);
     }
+    this.emitMiniDashTrailBurst(dt, state);
     this.audio.setShieldLoopActive(this.shieldCharges > 0);
     this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
     this.playerVisual.setShieldState(this.shieldCharges > 0, state.obstacleGhostSeconds > 0);
@@ -861,6 +888,7 @@ export class Game {
     if (state.isAlive && pendingPickup >= 0) {
       this.applyCollectedPickup(pendingPickup, state);
     }
+    this.emitMiniDashTrailBurst(dt, state);
     this.audio.setShieldLoopActive(this.shieldCharges > 0);
     this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
     this.playerVisual.setShieldState(this.shieldCharges > 0, state.obstacleGhostSeconds > 0);
@@ -1025,6 +1053,19 @@ export class Game {
     }
   }
 
+  private emitMiniDashTrailBurst(dt: number, state: PlayerState): void {
+    if (!state.isAlive || this.miniDashTimer <= 0) {
+      this.miniDashFxBurstCooldown = 0;
+      return;
+    }
+
+    this.miniDashFxBurstCooldown -= dt;
+    while (this.miniDashFxBurstCooldown <= 0) {
+      this.playerVisual.triggerRocketPickupBurst(state);
+      this.miniDashFxBurstCooldown += CONFIG.PICKUPS.DASH_BURST_INTERVAL_SECONDS;
+    }
+  }
+
   private applyPickupDifficulty(base: DifficultyParams): DifficultyParams {
     let speedMultiplier = 1;
     if (this.slowTimeTimer > 0) {
@@ -1064,6 +1105,7 @@ export class Game {
 
     if (pickup === PickupType.MINI_DASH) {
       this.miniDashTimer = CONFIG.PICKUPS.DASH_DURATION_SECONDS;
+      this.miniDashFxBurstCooldown = CONFIG.PICKUPS.DASH_BURST_INTERVAL_SECONDS;
       this.playerVisual.triggerRocketPickupBurst(state);
       this.audio.playMiniDashPickup();
     }
@@ -1081,6 +1123,7 @@ export class Game {
   private clearActivePickupEffects(): void {
     this.slowTimeTimer = 0;
     this.miniDashTimer = 0;
+    this.miniDashFxBurstCooldown = 0;
     this.chunks.setObstacleRevealEnabled(false);
   }
 

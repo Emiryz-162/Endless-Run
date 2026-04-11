@@ -1,4 +1,4 @@
-import { GameSettings, GameSettingsState } from '../settings/GameSettings';
+import { GameSettings, GameSettingsState, GraphicsQuality } from '../settings/GameSettings';
 
 interface SettingsModalCallbacks {
   onOpen?: () => void;
@@ -23,6 +23,7 @@ export class SettingsModal {
   private readonly musicToggle: HTMLInputElement;
   private readonly fxToggle: HTMLInputElement;
   private readonly hapticsToggle: HTMLInputElement;
+  private readonly graphicsSelect: HTMLSelectElement;
   private readonly callbacks: SettingsModalCallbacks;
 
   constructor(
@@ -38,6 +39,7 @@ export class SettingsModal {
     this.musicToggle = requireElement<HTMLInputElement>('settings-music');
     this.fxToggle = requireElement<HTMLInputElement>('settings-fx');
     this.hapticsToggle = requireElement<HTMLInputElement>('settings-haptics');
+    this.graphicsSelect = requireElement<HTMLSelectElement>('settings-graphics');
     this.callbacks = callbacks;
 
     this.attachEvents();
@@ -82,6 +84,11 @@ export class SettingsModal {
       this.settings.setHapticsEnabled(this.hapticsToggle.checked);
     });
 
+    this.graphicsSelect.addEventListener('change', () => {
+      this.onUiClick();
+      this.settings.setGraphicsQuality(this.graphicsSelect.value as GraphicsQuality);
+    });
+
     this.mainMenuButton.addEventListener('click', () => {
       this.onUiClick();
       this.close();
@@ -93,6 +100,7 @@ export class SettingsModal {
     this.musicToggle.checked = state.musicEnabled;
     this.fxToggle.checked = state.fxEnabled;
     this.hapticsToggle.checked = state.hapticsEnabled;
+    this.graphicsSelect.value = state.graphicsQuality;
   }
 
   open(): void {

@@ -116,6 +116,11 @@ export class PlayerVisual {
     this.shieldGhostMode = ghostMode;
   }
 
+  setEffectQuality(footCloudDensity: number, rocketSparkDensity: number): void {
+    this.footCloudFx.setGraphicsQuality(footCloudDensity);
+    this.rocketPickupFx.setGraphicsQuality(rocketSparkDensity);
+  }
+
   setCharacter(character: PlayerCharacterId): void {
     if (character === this.activeCharacter && (this.activeModelRoot || this.loadingCharacter === character)) return;
     this.activeCharacter = character;

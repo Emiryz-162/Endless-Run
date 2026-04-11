@@ -1,21 +1,44 @@
 import { CONFIG } from '../config';
 
 export type HapticType = 'light' | 'medium' | 'heavy' | 'success' | 'error';
+export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export interface GameSettingsState {
   musicEnabled: boolean;
   fxEnabled: boolean;
   hapticsEnabled: boolean;
+  graphicsQuality: GraphicsQuality;
 }
 
 type Listener = (state: GameSettingsState) => void;
 
 const STORAGE_KEY = 'run3.settings.v1';
 
+function inferDefaultGraphicsQuality(): GraphicsQuality {
+  if (typeof window === 'undefined') return 'high';
+
+  const coarsePointer = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(pointer: coarse)').matches
+    : false;
+  if (!coarsePointer) return 'high';
+
+  const nav = typeof navigator === 'undefined'
+    ? null
+    : (navigator as Navigator & { deviceMemory?: number });
+  const deviceMemory = Number(nav?.deviceMemory ?? 0);
+  const cpuCores = Number(nav?.hardwareConcurrency ?? 0);
+
+  if ((deviceMemory > 0 && deviceMemory <= 4) || (cpuCores > 0 && cpuCores <= 4)) {
+    return 'low';
+  }
+  return 'medium';
+}
+
 const DEFAULT_SETTINGS: GameSettingsState = {
   musicEnabled: true,
   fxEnabled: true,
   hapticsEnabled: true,
+  graphicsQuality: inferDefaultGraphicsQuality(),
 };
 
 export class GameSettings {
@@ -63,6 +86,13 @@ export class GameSettings {
   setHapticsEnabled(enabled: boolean): void {
     if (this.state.hapticsEnabled === enabled) return;
     this.state = { ...this.state, hapticsEnabled: enabled };
+    this.persist();
+    this.emit();
+  }
+
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    if (this.state.graphicsQuality === quality) return;
+    this.state = { ...this.state, graphicsQuality: quality };
     this.persist();
     this.emit();
   }
@@ -129,10 +159,16 @@ export class GameSettings {
         musicEnabled: parsed.musicEnabled ?? DEFAULT_SETTINGS.musicEnabled,
         fxEnabled: parsed.fxEnabled ?? DEFAULT_SETTINGS.fxEnabled,
         hapticsEnabled: parsed.hapticsEnabled ?? DEFAULT_SETTINGS.hapticsEnabled,
+        graphicsQuality: this.normalizeGraphicsQuality(parsed.graphicsQuality),
       };
     } catch {
       return { ...DEFAULT_SETTINGS };
     }
+  }
+
+  private normalizeGraphicsQuality(value: unknown): GraphicsQuality {
+    if (value === 'low' || value === 'medium' || value === 'high') return value;
+    return DEFAULT_SETTINGS.graphicsQuality;
   }
 
   private persist(): void {
