@@ -251,6 +251,15 @@ export const CONFIG = {
     DASH_SPEED_MULTIPLIER: 1.7,
   },
 
+  HAPTICS: {
+    GLOBAL_COOLDOWN_MS: 90,
+    LIGHT_COOLDOWN_MS: 80,
+    MEDIUM_COOLDOWN_MS: 110,
+    HEAVY_COOLDOWN_MS: 170,
+    SUCCESS_COOLDOWN_MS: 190,
+    ERROR_COOLDOWN_MS: 220,
+  },
+
   // Palette-driven colors (single source: src/config/palette.ts)
   COLOR: {
     TUNNEL_BG: THEME.tunnelBackground,

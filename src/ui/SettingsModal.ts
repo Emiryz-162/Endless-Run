@@ -47,13 +47,11 @@ export class SettingsModal {
   private attachEvents(): void {
     this.openButton.addEventListener('click', () => {
       this.onUiClick();
-      this.settings.triggerHaptic('light');
       this.open();
     });
 
     this.closeButton.addEventListener('click', () => {
       this.onUiClick();
-      this.settings.triggerHaptic('light');
       this.close();
     });
 
@@ -72,24 +70,20 @@ export class SettingsModal {
     this.musicToggle.addEventListener('change', () => {
       this.onUiClick();
       this.settings.setMusicEnabled(this.musicToggle.checked);
-      this.settings.triggerHaptic('light');
     });
 
     this.fxToggle.addEventListener('change', () => {
       this.onUiClick();
       this.settings.setFxEnabled(this.fxToggle.checked);
-      this.settings.triggerHaptic('light');
     });
 
     this.hapticsToggle.addEventListener('change', () => {
       this.onUiClick();
       this.settings.setHapticsEnabled(this.hapticsToggle.checked);
-      this.settings.triggerHaptic('light');
     });
 
     this.mainMenuButton.addEventListener('click', () => {
       this.onUiClick();
-      this.settings.triggerHaptic('light');
       this.close();
       this.callbacks.onMainMenu?.();
     });

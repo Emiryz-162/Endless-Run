@@ -73,7 +73,6 @@ export class Game {
     this.menu       = new MainMenu(
       () => this.startRunFromMenu(),
       () => {
-        this.settings.triggerHaptic('light');
         this.settingsModal.open();
       },
       () => this.audio.playUiClick(),
@@ -175,7 +174,6 @@ export class Game {
   }
 
   private startRunFromMenu(): void {
-    this.settings.triggerHaptic('light');
     this.audio.playRestart();
     this.reset();
     this.settingsButtonEl.classList.add('ui-pending-entry');
@@ -198,7 +196,6 @@ export class Game {
   }
 
   private restartFromGameOver(): void {
-    this.settings.triggerHaptic('light');
     this.audio.playRestart();
     this.hud.hideOverlay();
     this.pausedBySettings = false;
@@ -206,7 +203,6 @@ export class Game {
   }
 
   private returnToMenuFromGameOver(): void {
-    this.settings.triggerHaptic('light');
     this.audio.playRestart();
     this.reset();
     this.enterMenu();
@@ -298,7 +294,9 @@ export class Game {
     const inward = SurfaceSystem.inwardNormal(state.surface);
     this.deathFallDirX = -inward.x;
     this.deathFallDirY = -inward.y;
-    this.settings.triggerHaptic(state.deathCause === DeathCause.OBSTACLE ? 'heavy' : 'error');
+    if (state.deathCause === DeathCause.OBSTACLE) {
+      this.settings.triggerHaptic('heavy');
+    }
     this.audio.playDeath(state.deathCause);
   }
 
@@ -472,19 +470,16 @@ export class Game {
 
     const startedJump = previous.isGrounded && !current.isGrounded && current.jumpVelocity > 0.2;
     if (startedJump) {
-      this.settings.triggerHaptic('light');
       this.audio.playJump();
     }
 
     const landed = !previous.isGrounded && current.isGrounded;
     if (landed) {
-      this.settings.triggerHaptic('light');
       this.audio.playLand();
     }
 
     const startedSurfaceShift = current.surfaceT + 0.0001 < previous.surfaceT;
     if (startedSurfaceShift) {
-      this.settings.triggerHaptic('medium');
       this.audio.playSurfaceShift();
     }
   }
