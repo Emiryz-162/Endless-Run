@@ -8,11 +8,8 @@
     <style>
       :root {
         --ui-top-safe: 45px;
-        --menu-grad-a: #3d8bff;
-        --menu-grad-b: #2fd39f;
-        --menu-grad-c: #ffd569;
-        --menu-card: rgba(12, 23, 44, 0.76);
-        --menu-card-border: rgba(255, 255, 255, 0.28);
+        --menu-chip-bg: rgba(10, 18, 36, 0.64);
+        --menu-chip-border: rgba(255, 255, 255, 0.26);
       }
 
       @media (pointer: coarse) {
@@ -59,16 +56,26 @@
         z-index: 12;
       }
 
+      #hud.hud-enter {
+        animation: hud-drop 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+
+      @keyframes hud-drop {
+        from {
+          transform: translateY(-20px);
+          opacity: 0;
+        }
+        to {
+          transform: translateY(0);
+          opacity: 1;
+        }
+      }
+
       #main-menu {
         position: absolute;
         inset: 0;
-        z-index: 30;
-        display: grid;
-        place-items: center;
-        padding: 18px;
-        background:
-          radial-gradient(120% 80% at 50% -10%, rgba(255, 255, 255, 0.24), transparent 60%),
-          linear-gradient(150deg, var(--menu-grad-a) 0%, var(--menu-grad-b) 55%, var(--menu-grad-c) 100%);
+        z-index: 26;
+        pointer-events: none;
       }
 
       #main-menu::before {
@@ -76,62 +83,54 @@
         position: absolute;
         inset: 0;
         background:
-          radial-gradient(circle at 20% 22%, rgba(255, 255, 255, 0.24), transparent 28%),
-          radial-gradient(circle at 82% 78%, rgba(255, 255, 255, 0.2), transparent 30%);
+          linear-gradient(to bottom, rgba(5, 10, 22, 0.36), rgba(5, 10, 22, 0.08) 28%, rgba(5, 10, 22, 0.5));
         pointer-events: none;
       }
 
-      #main-menu-panel {
+      #main-menu-logo {
         position: relative;
-        width: min(520px, 100%);
-        border: 1px solid var(--menu-card-border);
-        border-radius: 20px;
-        background: var(--menu-card);
-        box-shadow: 0 24px 48px rgba(5, 10, 24, 0.48);
-        color: #f8fbff;
-        padding: 20px;
+        position: absolute;
+        top: calc(16px + env(safe-area-inset-top, 0px));
+        left: 50%;
+        transform: translateX(-50%);
+        color: #f7fbff;
+        font-size: clamp(14px, 3.3vw, 18px);
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+        border: 1px solid var(--menu-chip-border);
+        border-radius: 999px;
+        background: var(--menu-chip-bg);
+        padding: 7px 12px;
         backdrop-filter: blur(4px);
       }
 
-      .menu-kicker {
-        display: inline-block;
-        font-size: 12px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: #dff3ff;
-        background: rgba(255, 255, 255, 0.16);
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        border-radius: 999px;
-        padding: 6px 10px;
-        margin-bottom: 10px;
-      }
-
-      #main-menu-panel h1 {
-        font-size: clamp(30px, 7.6vw, 52px);
-        line-height: 1;
-        letter-spacing: 0.01em;
-        margin-bottom: 10px;
-      }
-
-      .menu-tagline {
-        font-size: clamp(14px, 3.5vw, 17px);
-        color: #e6f1ff;
-        opacity: 0.95;
-        line-height: 1.5;
+      #main-menu-cta {
+        position: absolute;
+        left: 50%;
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%);
+        width: min(430px, calc(100% - 24px));
+        padding: 12px;
+        border-radius: 16px;
+        border: 1px solid var(--menu-chip-border);
+        background: rgba(9, 18, 34, 0.66);
+        backdrop-filter: blur(4px);
+        box-shadow: 0 14px 28px rgba(0, 0, 0, 0.28);
+        pointer-events: auto;
       }
 
       #main-menu-play {
         width: 100%;
-        margin-top: 16px;
         border: 0;
-        border-radius: 14px;
+        border-radius: 12px;
         background: linear-gradient(135deg, #ffbf3f, #ff8f44);
         color: #1a120a;
-        font-size: clamp(18px, 4.8vw, 22px);
+        font-size: clamp(17px, 4.6vw, 20px);
         font-weight: 800;
         letter-spacing: 0.01em;
-        padding: 14px 16px;
+        padding: 12px 14px;
         cursor: pointer;
         transition: transform 0.14s ease, filter 0.14s ease;
       }
@@ -144,32 +143,20 @@
         transform: translateY(1px) scale(0.99);
       }
 
-      .menu-help {
-        margin-top: 14px;
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-      }
-
-      .menu-help-item {
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 10px;
-        background: rgba(255, 255, 255, 0.08);
-        padding: 8px 10px;
-      }
-
-      .menu-help-item strong {
-        display: block;
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: #c9e7ff;
-        margin-bottom: 4px;
-      }
-
-      .menu-help-item span {
+      .menu-subtitle {
+        margin-bottom: 10px;
         font-size: 14px;
-        color: #f3f8ff;
+        color: #e8f4ff;
+        opacity: 0.95;
+        line-height: 1.4;
+      }
+
+      .menu-hint {
+        margin-top: 8px;
+        font-size: 12px;
+        color: #cce3f8;
+        text-align: center;
+        opacity: 0.92;
       }
 
       #settings-button {
@@ -293,40 +280,29 @@
       }
 
       @media (max-width: 640px) {
-        #main-menu-panel {
-          padding: 16px;
-          border-radius: 16px;
+        #main-menu-logo {
+          top: calc(10px + env(safe-area-inset-top, 0px));
+          font-size: 13px;
+          padding: 6px 10px;
         }
 
-        .menu-help {
-          grid-template-columns: 1fr;
+        #main-menu-cta {
+          padding: 10px;
+          border-radius: 14px;
         }
       }
     </style>
-    <script type="module" crossorigin src="/assets/index-DuOS8XcL.js"></script>
+    <script type="module" crossorigin src="/assets/index-428ku3Oy.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/three-GksPR3FL.js">
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
     <section id="main-menu">
-      <div id="main-menu-panel">
-        <p class="menu-kicker">Oasiz Endless Runner</p>
-        <h1>Run 3 Endless</h1>
-        <p class="menu-tagline">
-          Dash through a gravity-shifting tunnel with your silly animal hero.
-          Stay alive, swap surfaces, and chase a longer run every time.
-        </p>
+      <div id="main-menu-logo">Run 3 Endless</div>
+      <div id="main-menu-cta">
+        <p class="menu-subtitle">Bunny is ready. Tap play to start the run.</p>
         <button id="main-menu-play" type="button">Play Run</button>
-        <div class="menu-help">
-          <div class="menu-help-item">
-            <strong>Move</strong>
-            <span>Left / Right or tap screen sides</span>
-          </div>
-          <div class="menu-help-item">
-            <strong>Jump</strong>
-            <span>Space / Up or center tap / swipe up</span>
-          </div>
-        </div>
+        <p class="menu-hint">Move: left/right keys or screen sides. Jump: space/up or center tap/swipe up.</p>
       </div>
     </section>
     <button id="settings-button" type="button" aria-label="Open settings">

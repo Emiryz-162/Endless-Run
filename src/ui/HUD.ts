@@ -78,8 +78,13 @@ export class HUD {
   setVisible(visible: boolean): void {
     if (visible) {
       this.root.classList.remove('hidden');
+      this.root.classList.remove('hud-enter');
+      // Force reflow so the drop animation can replay on every start.
+      void this.root.offsetHeight;
+      this.root.classList.add('hud-enter');
       return;
     }
+    this.root.classList.remove('hud-enter');
     this.root.classList.add('hidden');
   }
 

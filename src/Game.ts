@@ -127,6 +127,8 @@ export class Game {
 
   private enterMenu(): void {
     this.phase = GamePhase.MENU;
+    this.camera.setMenuRig(true);
+    this.camera.snap(this.lastPlayerState);
     this.hud.hideOverlay();
     this.hud.setVisible(false);
     this.menu.show();
@@ -138,6 +140,7 @@ export class Game {
     this.reset();
     this.hud.setVisible(true);
     this.menu.hide();
+    this.camera.setMenuRig(false);
     this.phase = GamePhase.PLAYING;
   }
 
