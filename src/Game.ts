@@ -1128,9 +1128,13 @@ export class Game {
   private buildHudEffectsState(): HudEffectsState {
     return {
       shieldCharges: this.shieldCharges,
+      shieldSeconds: this.shieldTimer,
+      shieldDurationSeconds: CONFIG.PICKUPS.SHIELD_DURATION_SECONDS,
       slowTimeSeconds: this.slowTimeTimer,
+      slowTimeDurationSeconds: CONFIG.PICKUPS.SLOW_TIME_DURATION_SECONDS,
       revealSeconds: 0,
       dashSeconds: this.miniDashTimer,
+      dashDurationSeconds: CONFIG.PICKUPS.DASH_DURATION_SECONDS,
     };
   }
 

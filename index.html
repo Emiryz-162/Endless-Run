@@ -61,6 +61,14 @@
         top: calc(var(--ui-top-safe) + env(safe-area-inset-top, 0px));
         left: 50%;
         transform: translateX(-50%);
+        pointer-events: none;
+        z-index: 12;
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+      }
+
+      #hud-score-wrap {
         color: #123d16;
         background: linear-gradient(180deg, #b3ff93 0%, #7cf067 100%);
         border: 1px solid rgba(23, 92, 33, 0.7);
@@ -68,14 +76,75 @@
         box-shadow: 0 4px 0 rgba(20, 89, 28, 0.65), 0 10px 14px rgba(0, 0, 0, 0.2);
         padding: 7px 16px;
         font-size: 18px;
-        pointer-events: none;
         text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
         line-height: 1.2;
         font-family: var(--font-ui);
         font-weight: 800;
         letter-spacing: 0.02em;
         text-align: center;
-        z-index: 12;
+        min-width: 132px;
+      }
+
+      #hud-score {
+        white-space: nowrap;
+      }
+
+      #hud-effects {
+        min-height: 34px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+      }
+
+      .hud-effect {
+        --ratio: 1;
+        --effect-color: #5bc0eb;
+        position: relative;
+        width: clamp(30px, 7vw, 34px);
+        height: clamp(30px, 7vw, 34px);
+        border-radius: 999px;
+        display: grid;
+        place-items: center;
+        background: conic-gradient(
+          var(--effect-color) calc(var(--ratio) * 1turn),
+          rgba(18, 61, 22, 0.22) 0turn
+        );
+        box-shadow:
+          inset 0 0 0 1px rgba(16, 59, 22, 0.44),
+          0 2px 0 rgba(20, 89, 28, 0.45),
+          0 5px 8px rgba(0, 0, 0, 0.2);
+      }
+
+      .hud-effect::before {
+        content: '';
+        position: absolute;
+        inset: 4px;
+        border-radius: 999px;
+        background:
+          radial-gradient(85% 85% at 45% 20%, rgba(255, 255, 255, 0.38), transparent 70%),
+          linear-gradient(180deg, rgba(242, 255, 244, 0.95), rgba(190, 239, 179, 0.94));
+      }
+
+      .hud-effect img {
+        width: clamp(15px, 3.7vw, 18px);
+        height: clamp(15px, 3.7vw, 18px);
+        object-fit: contain;
+        position: relative;
+        z-index: 1;
+        filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.14));
+      }
+
+      .hud-effect-shield {
+        --effect-color: #5BC0EB;
+      }
+
+      .hud-effect-slow-time {
+        --effect-color: #7B8CFF;
+      }
+
+      .hud-effect-dash {
+        --effect-color: #FFB84D;
       }
 
       #hud.hud-enter {
@@ -897,7 +966,20 @@
       <img src="/assets/icons/settings.svg" alt="Settings" />
     </button>
     <div id="hud">
-      <div id="hud-score">Score: 0</div>
+      <div id="hud-score-wrap">
+        <div id="hud-score">Score: 0</div>
+      </div>
+      <div id="hud-effects" class="hidden">
+        <div id="hud-effect-shield" class="hud-effect hud-effect-shield hidden">
+          <img src="/assets/icons/shield.svg" alt="Shield active" />
+        </div>
+        <div id="hud-effect-slow-time" class="hud-effect hud-effect-slow-time hidden">
+          <img src="/assets/icons/slow-time.svg" alt="Slow time active" />
+        </div>
+        <div id="hud-effect-dash" class="hud-effect hud-effect-dash hidden">
+          <img src="/assets/icons/dash.svg" alt="Dash active" />
+        </div>
+      </div>
     </div>
     <section id="tutorial-overlay" class="hidden">
       <div id="tutorial-zones">

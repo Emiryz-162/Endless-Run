@@ -3,9 +3,13 @@ import { PerfSnapshot } from '../core/PerfSampler';
 
 export interface HudEffectsState {
   shieldCharges: number;
+  shieldSeconds: number;
+  shieldDurationSeconds: number;
   slowTimeSeconds: number;
+  slowTimeDurationSeconds: number;
   revealSeconds: number;
   dashSeconds: number;
+  dashDurationSeconds: number;
 }
 
 interface GameOverActions {
@@ -19,6 +23,10 @@ interface GameOverActions {
 export class HUD {
   private readonly root: HTMLElement;
   private readonly scoreEl: HTMLElement;
+  private readonly effectsRowEl: HTMLElement;
+  private readonly shieldEffectEl: HTMLElement;
+  private readonly slowTimeEffectEl: HTMLElement;
+  private readonly dashEffectEl: HTMLElement;
   private readonly overlay: HTMLElement;
   private readonly overlayTitle: HTMLElement;
   private readonly overlayScore: HTMLElement;
@@ -28,6 +36,10 @@ export class HUD {
   constructor() {
     this.root = document.getElementById('hud')!;
     this.scoreEl = document.getElementById('hud-score')!;
+    this.effectsRowEl = document.getElementById('hud-effects')!;
+    this.shieldEffectEl = document.getElementById('hud-effect-shield')!;
+    this.slowTimeEffectEl = document.getElementById('hud-effect-slow-time')!;
+    this.dashEffectEl = document.getElementById('hud-effect-dash')!;
     this.overlay = document.getElementById('overlay')!;
     this.overlayTitle = document.getElementById('overlay-title')!;
     this.overlayScore = document.getElementById('overlay-score')!;
@@ -37,9 +49,23 @@ export class HUD {
 
   update(state: PlayerState, speed: number, effects: HudEffectsState): void {
     void speed;
-    void effects;
     const score = Math.floor(state.distanceTraveled);
     this.scoreEl.textContent = `Score: ${score}`;
+
+    const shieldActive = effects.shieldCharges > 0 && effects.shieldSeconds > 0;
+    const shieldRatio = this.computeRatio(effects.shieldSeconds, effects.shieldDurationSeconds);
+    this.updateEffect(this.shieldEffectEl, shieldActive, shieldRatio);
+
+    const slowTimeActive = effects.slowTimeSeconds > 0;
+    const slowTimeRatio = this.computeRatio(effects.slowTimeSeconds, effects.slowTimeDurationSeconds);
+    this.updateEffect(this.slowTimeEffectEl, slowTimeActive, slowTimeRatio);
+
+    const dashActive = effects.dashSeconds > 0;
+    const dashRatio = this.computeRatio(effects.dashSeconds, effects.dashDurationSeconds);
+    this.updateEffect(this.dashEffectEl, dashActive, dashRatio);
+
+    const hasAnyActiveEffect = shieldActive || slowTimeActive || dashActive;
+    this.effectsRowEl.classList.toggle('hidden', !hasAnyActiveEffect);
   }
 
   updatePerf(perf: PerfSnapshot): void {
@@ -64,6 +90,10 @@ export class HUD {
   reset(): void {
     this.hideOverlay();
     this.scoreEl.textContent = 'Score: 0';
+    this.effectsRowEl.classList.add('hidden');
+    this.updateEffect(this.shieldEffectEl, false, 0);
+    this.updateEffect(this.slowTimeEffectEl, false, 0);
+    this.updateEffect(this.dashEffectEl, false, 0);
   }
 
   setVisible(visible: boolean): void {
@@ -77,6 +107,23 @@ export class HUD {
     }
     this.root.classList.remove('hud-enter');
     this.root.classList.add('hidden');
+  }
+
+  private updateEffect(element: HTMLElement, active: boolean, ratio: number): void {
+    if (!active) {
+      element.classList.add('hidden');
+      element.style.setProperty('--ratio', '0');
+      return;
+    }
+
+    element.classList.remove('hidden');
+    element.style.setProperty('--ratio', ratio.toFixed(3));
+  }
+
+  private computeRatio(seconds: number, duration: number): number {
+    if (duration <= 0) return 0;
+    const ratio = seconds / duration;
+    return Math.max(0, Math.min(1, ratio));
   }
 
 }
