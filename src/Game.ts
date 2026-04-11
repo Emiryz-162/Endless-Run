@@ -97,6 +97,7 @@ export class Game {
   private deathUiShown = false;
   private deathFinalScore = 0;
   private shieldCharges = 0;
+  private shieldTimer = 0;
   private slowTimeTimer = 0;
   private miniDashTimer = 0;
   private miniDashFxBurstCooldown = 0;
@@ -250,14 +251,15 @@ export class Game {
         break;
     }
 
+    const presentationDt = this.getPresentationDt(dt);
     if (this.phase !== GamePhase.PAUSED) {
       const visualPhase = this.phase === GamePhase.TUTORIAL && this.isTutorialFrozen()
         ? GamePhase.PAUSED
         : this.phase;
-      this.playerVisual.update(dt, this.lastPlayerState, visualPhase);
+      this.playerVisual.update(presentationDt, this.lastPlayerState, visualPhase);
     }
     this.input.clearOneShot();
-    this.speedLines.update(dt, this.speedLineIntensity);
+    this.speedLines.update(presentationDt, this.speedLineIntensity);
     this.renderer.render();
 
     const perfSnapshot = this.perf.sample(
@@ -791,12 +793,13 @@ export class Game {
   private runTutorialSimulation(dt: number, input: InputFrame): boolean {
     const previousState = this.lastPlayerState;
     this.updatePickupTimers(dt);
+    const simulationDt = this.getSimulationDt(dt);
     const diff = this.applyPickupDifficulty(this.getTutorialDifficulty());
     let diedThisFrame = false;
 
     this.player.setShieldReady(false);
-    this.player.update(dt, input, diff, this.chunks);
-    this.player.advanceTransition(dt);
+    this.player.update(simulationDt, input, diff, this.chunks);
+    this.player.advanceTransition(simulationDt);
 
     let state = this.player.state;
     if (!state.isAlive) {
@@ -808,17 +811,18 @@ export class Game {
     if (state.collectedPickup >= 0) {
       this.applyCollectedPickup(state.collectedPickup, state);
     }
-    this.emitMiniDashTrailBurst(dt, state);
+    this.emitMiniDashTrailBurst(simulationDt, state);
+    const shieldVisible = this.isShieldVisible();
     this.audio.setShieldLoopActive(this.shieldCharges > 0);
     this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
-    this.playerVisual.setShieldState(this.shieldCharges > 0, state.obstacleGhostSeconds > 0);
+    this.playerVisual.setShieldState(shieldVisible, state.obstacleGhostSeconds > 0);
 
     this.playMovementSfx(previousState, state);
     this.lastPlayerState = state;
 
-    this.chunks.update(state.z, diff, dt);
+    this.chunks.update(state.z, diff, simulationDt);
     this.playerVisual.syncFromState(state);
-    this.camera.update(dt, state);
+    this.camera.update(simulationDt, state);
     return diedThisFrame;
   }
 
@@ -867,19 +871,23 @@ export class Game {
     if (wasSlowTimeActive && this.slowTimeTimer <= 0) {
       this.audio.playSlowTimeEnd();
     }
-    this.difficulty.update(dt);
+    const simulationDt = this.getSimulationDt(dt);
+    this.difficulty.update(simulationDt);
     const diff = this.applyPickupDifficulty(this.difficulty.params);
 
     // Update player movement + collision
     this.player.setShieldReady(this.shieldCharges > 0);
-    this.player.update(dt, input, diff, this.chunks);
-    this.player.advanceTransition(dt);
+    this.player.update(simulationDt, input, diff, this.chunks);
+    this.player.advanceTransition(simulationDt);
 
     const state = this.player.state;
     const pendingPickup = state.collectedPickup;
 
     if (state.consumedShield && this.shieldCharges > 0) {
       this.shieldCharges = Math.max(0, this.shieldCharges - 1);
+      if (this.shieldCharges <= 0) {
+        this.shieldTimer = 0;
+      }
       this.settings.triggerHaptic('success');
       this.audio.playShieldBreak();
     }
@@ -888,20 +896,21 @@ export class Game {
     if (state.isAlive && pendingPickup >= 0) {
       this.applyCollectedPickup(pendingPickup, state);
     }
-    this.emitMiniDashTrailBurst(dt, state);
+    this.emitMiniDashTrailBurst(simulationDt, state);
+    const shieldVisible = this.isShieldVisible();
     this.audio.setShieldLoopActive(this.shieldCharges > 0);
     this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
-    this.playerVisual.setShieldState(this.shieldCharges > 0, state.obstacleGhostSeconds > 0);
+    this.playerVisual.setShieldState(shieldVisible, state.obstacleGhostSeconds > 0);
     this.lastPlayerState = state;
 
     // Spawn/despawn chunks based on player Z position
-    this.chunks.update(state.z, diff, dt);
+    this.chunks.update(state.z, diff, simulationDt);
 
     // Sync player visual transform/orientation
     this.playerVisual.syncFromState(state);
 
     // Update camera follow
-    this.camera.update(dt, state);
+    this.camera.update(simulationDt, state);
 
     // Update HUD overlay
     this.hud.update(state, diff.speed, this.buildHudEffectsState());
@@ -1045,6 +1054,13 @@ export class Game {
   }
 
   private updatePickupTimers(dt: number): void {
+    if (this.shieldCharges > 0 && this.shieldTimer > 0) {
+      this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+      if (this.shieldTimer <= 0) {
+        this.shieldCharges = 0;
+        this.audio.playShieldBreak();
+      }
+    }
     if (this.slowTimeTimer > 0) {
       this.slowTimeTimer = Math.max(0, this.slowTimeTimer - dt);
     }
@@ -1068,9 +1084,6 @@ export class Game {
 
   private applyPickupDifficulty(base: DifficultyParams): DifficultyParams {
     let speedMultiplier = 1;
-    if (this.slowTimeTimer > 0) {
-      speedMultiplier *= CONFIG.PICKUPS.SLOW_TIME_SPEED_MULTIPLIER;
-    }
     if (this.miniDashTimer > 0) {
       speedMultiplier *= CONFIG.PICKUPS.DASH_SPEED_MULTIPLIER;
     }
@@ -1088,6 +1101,7 @@ export class Game {
     this.settings.triggerHaptic('medium');
     if (pickup === PickupType.SHIELD) {
       this.shieldCharges = Math.min(CONFIG.PICKUPS.SHIELD_MAX_CHARGES, this.shieldCharges + 1);
+      this.shieldTimer = CONFIG.PICKUPS.SHIELD_DURATION_SECONDS;
       this.audio.playShieldPickup();
       return;
     }
@@ -1129,7 +1143,18 @@ export class Game {
 
   private clearAllPickupState(): void {
     this.shieldCharges = 0;
+    this.shieldTimer = 0;
     this.clearActivePickupEffects();
+  }
+
+  private isShieldVisible(): boolean {
+    if (this.shieldCharges <= 0) return false;
+    if (this.shieldTimer > CONFIG.PICKUPS.SHIELD_BLINK_START_SECONDS) {
+      return true;
+    }
+
+    const blinkPhase = this.shieldTimer * CONFIG.PICKUPS.SHIELD_BLINK_FREQUENCY_HZ;
+    return Math.floor(blinkPhase) % 2 === 0;
   }
 
   private playMovementSfx(previous: PlayerState, current: PlayerState): void {
@@ -1158,8 +1183,22 @@ export class Game {
     }
   }
 
+  private getSimulationDt(dt: number): number {
+    if (dt <= 0) return 0;
+    const slowScale = this.slowTimeTimer > 0 ? CONFIG.PICKUPS.SLOW_TIME_TIME_SCALE : 1;
+    return dt * slowScale;
+  }
+
+  private getPresentationDt(dt: number): number {
+    const simulationPhase =
+      this.phase === GamePhase.PLAYING ||
+      (this.phase === GamePhase.TUTORIAL && !this.isTutorialFrozen());
+    if (!simulationPhase) return dt;
+    return this.getSimulationDt(dt);
+  }
+
   private computeSpeedLineIntensity(speed: number): number {
-    const minSpeed = CONFIG.DIFFICULTY.SPEED_MIN * CONFIG.PICKUPS.SLOW_TIME_SPEED_MULTIPLIER;
+    const minSpeed = CONFIG.DIFFICULTY.SPEED_MIN;
     const maxSpeed = CONFIG.DIFFICULTY.SPEED_MAX * CONFIG.PICKUPS.DASH_SPEED_MULTIPLIER;
     const span = Math.max(0.001, maxSpeed - minSpeed);
     const normalized = (speed - minSpeed) / span;

@@ -34,9 +34,9 @@ const SFX_CONFIG: Readonly<Record<SfxKey, { path: string; volume: number; voices
   fallVoid: { path: '/assets/audio/sfx/obstacles/fall_void.ogg', volume: 0.62, voices: 1 },
   gameOver: { path: '/assets/audio/sfx/ui/game_over.ogg', volume: 0.6, voices: 1 },
   restart: { path: '/assets/audio/sfx/ui/restart.ogg', volume: 0.72, voices: 1 },
-  shieldPickup: { path: '/assets/audio/sfx/pickups/shield_pickup.ogg', volume: 0.66, voices: 1 },
-  shieldBreak: { path: '/assets/audio/sfx/pickups/shield_break_absorb.ogg', volume: 0.72, voices: 1 },
-  slowTimePickup: { path: '/assets/audio/sfx/pickups/slow_time_pickup.ogg', volume: 0.64, voices: 1 },
+  shieldPickup: { path: '/assets/audio/sfx/pickups/shield_pickup.ogg', volume: 0.38, voices: 1 },
+  shieldBreak: { path: '/assets/audio/sfx/pickups/shield_break_absorb.ogg', volume: 0.70, voices: 1 },
+  slowTimePickup: { path: '/assets/audio/sfx/pickups/slow_time_pickup.ogg', volume: 0.80, voices: 1 },
   slowTimeEnd: { path: '/assets/audio/sfx/pickups/slow_time_end.ogg', volume: 0.58, voices: 1 },
   miniDashPickup: { path: '/assets/audio/sfx/pickups/mini_dash_pickup.ogg', volume: 0.68, voices: 1 },
 } as const;
