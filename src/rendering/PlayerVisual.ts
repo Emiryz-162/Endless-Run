@@ -2,12 +2,32 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SurfaceSystem } from '../player/SurfaceSystem';
 import { CONFIG } from '../config';
-import { GamePhase, PlayerState, Surface } from '../types';
+import { GamePhase, PlayerCharacterId, PlayerState, Surface } from '../types';
 import { FootCloudEffectSystem } from './FootCloudEffectSystem';
 import { RocketPickupEffectSystem } from './RocketPickupEffectSystem';
 
 type AnimState = 'none' | 'run' | 'air' | 'death' | 'idle';
-const MODEL_URLS = ['/assets/models/rabbit.glb', '/assets/models/low_poly_rabbit.glb'] as const;
+
+type MenuAnimationMode = 'idle' | 'static';
+
+interface CharacterAssetDefinition {
+  modelUrls: readonly string[];
+  menuAnimation: MenuAnimationMode;
+}
+
+const CHARACTER_ASSETS: Record<PlayerCharacterId, CharacterAssetDefinition> = {
+  rabbit: {
+    modelUrls: ['/assets/models/rabbit.glb', '/assets/models/low_poly_rabbit.glb'],
+    menuAnimation: 'idle',
+  },
+  raccoon: {
+    modelUrls: [
+      '/assets/models/low-poly_racoon_run_animation.glb',
+      '/assets/models/low_poly_racoon_run_animation.glb',
+    ],
+    menuAnimation: 'static',
+  },
+};
 
 export class PlayerVisual {
   private readonly root = new THREE.Group();
@@ -31,6 +51,11 @@ export class PlayerVisual {
   private idleAction: THREE.AnimationAction | null = null;
   private deathAction: THREE.AnimationAction | null = null;
   private animState: AnimState = 'none';
+  private activeModelRoot: THREE.Object3D | null = null;
+  private activeModelPivot: THREE.Group | null = null;
+  private activeCharacter: PlayerCharacterId = 'rabbit';
+  private modelLoadToken = 0;
+  private loadingCharacter: PlayerCharacterId | null = null;
 
   private runPhase = 0;
   private prevLateralOffset = 0;
@@ -71,12 +96,23 @@ export class PlayerVisual {
     this.footCloudFx = new FootCloudEffectSystem(this.scene);
     this.rocketPickupFx = new RocketPickupEffectSystem(this.scene);
 
-    this.loadRabbit();
+    this.setCharacter('rabbit');
   }
 
   setShieldState(enabled: boolean, ghostMode: boolean): void {
     this.shieldEnabled = enabled;
     this.shieldGhostMode = ghostMode;
+  }
+
+  setCharacter(character: PlayerCharacterId): void {
+    if (character === this.activeCharacter && (this.activeModelRoot || this.loadingCharacter === character)) return;
+    this.activeCharacter = character;
+    this.clearAnimationBindings();
+    this.clearLoadedModel();
+    this.fallbackMesh.visible = true;
+    this.modelLoadToken++;
+    this.loadingCharacter = character;
+    this.loadCharacterAt(character, 0, this.modelLoadToken);
   }
 
   syncFromState(state: PlayerState): void {
@@ -225,82 +261,136 @@ export class PlayerVisual {
     this.footCloudFx.spawnBurst(this._fxOrigin.x, this._fxOrigin.y, this._fxOrigin.z, contactSurface);
   }
 
-  private loadRabbit(): void {
-    this.loadRabbitAt(0);
-  }
-
-  private loadRabbitAt(index: number): void {
-    const url = MODEL_URLS[index];
+  private loadCharacterAt(character: PlayerCharacterId, index: number, token: number): void {
+    const definition = CHARACTER_ASSETS[character];
+    const url = definition.modelUrls[index];
     if (!url) {
-      console.warn('[PlayerVisual] All rabbit model paths failed. Using fallback mesh.');
+      if (token !== this.modelLoadToken) return;
+      this.loadingCharacter = null;
+      console.warn(`[PlayerVisual] All model paths failed for "${character}". Using fallback mesh.`);
       return;
     }
 
     this.loader.load(
       url,
       (gltf) => {
-        const clipNames = gltf.animations.map((clip) => clip.name);
-        console.info(`[PlayerVisual] ${url} loaded. Clips: ${clipNames.join(', ')}`);
+        if (token !== this.modelLoadToken || character !== this.activeCharacter) {
+          this.disposeModelObject(gltf.scene);
+          return;
+        }
 
-        const rabbit = gltf.scene;
-        this.fitRabbitScale(rabbit);
+        const clipNames = gltf.animations.map((clip) => clip.name);
+        console.info(`[PlayerVisual] ${character} loaded from ${url}. Clips: ${clipNames.join(', ')}`);
+
+        const modelRoot = gltf.scene;
+        this.fitCharacterScale(modelRoot);
 
         const modelPivot = new THREE.Group();
         modelPivot.rotation.y = CONFIG.PLAYER_MODEL_YAW;
-        modelPivot.add(rabbit);
+        modelPivot.add(modelRoot);
         this.modelAnchor.add(modelPivot);
 
-        this.modelAnchor.remove(this.fallbackMesh);
-        this.disposeFallback();
+        this.activeModelRoot = modelRoot;
+        this.activeModelPivot = modelPivot;
+        this.fallbackMesh.visible = false;
+        this.loadingCharacter = null;
 
-        this.mixer = new THREE.AnimationMixer(rabbit);
-
-        const runClip = this.findClip(gltf.animations, ['run']);
-        const idleClip = this.findClip(gltf.animations, ['idle']);
-        const deathClip = this.findClip(gltf.animations, ['death', 'die']);
-
-        this.runAction = runClip ? this.mixer.clipAction(runClip) : null;
-        if (this.runAction) {
-          this.runAction.setLoop(THREE.LoopRepeat, Infinity);
-          this.runAction.clampWhenFinished = false;
-        }
-
-        this.idleAction = idleClip ? this.mixer.clipAction(idleClip) : null;
-        if (this.idleAction) {
-          this.idleAction.setLoop(THREE.LoopRepeat, Infinity);
-          this.idleAction.clampWhenFinished = false;
-        }
-
-        this.deathAction = deathClip ? this.mixer.clipAction(deathClip) : null;
-        if (this.deathAction) {
-          this.deathAction.setLoop(THREE.LoopOnce, 1);
-          this.deathAction.clampWhenFinished = true;
-        }
-
-        console.info(
-          `[PlayerVisual] Clips found -> run: ${this.runAction !== null}, idle: ${this.idleAction !== null}, death: ${this.deathAction !== null}`,
-        );
+        this.bindAnimations(modelRoot, gltf.animations);
       },
       undefined,
       (error) => {
+        if (token !== this.modelLoadToken || character !== this.activeCharacter) return;
         console.warn(`[PlayerVisual] ${url} failed to load, trying fallback path if available.`, error);
-        this.loadRabbitAt(index + 1);
+        this.loadCharacterAt(character, index + 1, token);
       },
     );
   }
 
-  private fitRabbitScale(rabbit: THREE.Object3D): void {
-    const bounds = new THREE.Box3().setFromObject(rabbit);
+  private fitCharacterScale(model: THREE.Object3D): void {
+    const bounds = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3();
     bounds.getSize(size);
 
     if (size.y > 0.0001) {
       const scale = CONFIG.PLAYER_MODEL_HEIGHT / size.y;
-      rabbit.scale.setScalar(scale);
-      bounds.setFromObject(rabbit);
+      model.scale.setScalar(scale);
+      bounds.setFromObject(model);
     }
 
-    rabbit.position.y -= bounds.min.y;
+    model.position.y -= bounds.min.y;
+  }
+
+  private bindAnimations(modelRoot: THREE.Object3D, clips: THREE.AnimationClip[]): void {
+    this.mixer = new THREE.AnimationMixer(modelRoot);
+
+    const runClip = this.findClip(clips, ['run', 'walk', 'move']);
+    const idleClip = this.findClip(clips, ['idle']);
+    const deathClip = this.findClip(clips, ['death', 'die', 'fall']);
+
+    this.runAction = runClip ? this.mixer.clipAction(runClip) : null;
+    if (this.runAction) {
+      this.runAction.setLoop(THREE.LoopRepeat, Infinity);
+      this.runAction.clampWhenFinished = false;
+    }
+
+    this.idleAction = idleClip ? this.mixer.clipAction(idleClip) : null;
+    if (this.idleAction) {
+      this.idleAction.setLoop(THREE.LoopRepeat, Infinity);
+      this.idleAction.clampWhenFinished = false;
+    }
+
+    this.deathAction = deathClip ? this.mixer.clipAction(deathClip) : null;
+    if (this.deathAction) {
+      this.deathAction.setLoop(THREE.LoopOnce, 1);
+      this.deathAction.clampWhenFinished = true;
+    }
+
+    this.animState = 'none';
+
+    console.info(
+      `[PlayerVisual] Clips found -> run: ${this.runAction !== null}, idle: ${this.idleAction !== null}, death: ${this.deathAction !== null}`,
+    );
+  }
+
+  private clearAnimationBindings(): void {
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      if (this.activeModelRoot) {
+        this.mixer.uncacheRoot(this.activeModelRoot);
+      }
+    }
+
+    this.mixer = null;
+    this.runAction = null;
+    this.idleAction = null;
+    this.deathAction = null;
+    this.animState = 'none';
+  }
+
+  private clearLoadedModel(): void {
+    if (!this.activeModelRoot || !this.activeModelPivot) return;
+    this.activeModelPivot.remove(this.activeModelRoot);
+    this.modelAnchor.remove(this.activeModelPivot);
+    this.disposeModelObject(this.activeModelRoot);
+    this.activeModelRoot = null;
+    this.activeModelPivot = null;
+  }
+
+  private disposeModelObject(root: THREE.Object3D): void {
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      if (Array.isArray(mesh.material)) {
+        for (const material of mesh.material) material.dispose();
+      } else {
+        mesh.material.dispose();
+      }
+    });
+  }
+
+  private hasStaticMenuPose(): boolean {
+    return CHARACTER_ASSETS[this.activeCharacter].menuAnimation === 'static';
   }
 
   private findClip(clips: THREE.AnimationClip[], keys: string[]): THREE.AnimationClip | null {
@@ -324,6 +414,10 @@ export class PlayerVisual {
     }
 
     if (!gameplayPhase) {
+      if (this.hasStaticMenuPose()) {
+        this.playStaticPose();
+        return;
+      }
       this.playIdle();
       return;
     }
@@ -406,22 +500,29 @@ export class PlayerVisual {
     this.animState = 'idle';
   }
 
+  private playStaticPose(): void {
+    if (this.idleAction) this.idleAction.paused = true;
+    if (this.deathAction) this.deathAction.paused = true;
+
+    if (this.runAction) {
+      if (this.animState !== 'idle') {
+        this.fadeOutOthers(this.runAction);
+        this.runAction.reset();
+        this.runAction.paused = false;
+        this.runAction.fadeIn(0.08).play();
+      }
+      this.runAction.paused = true;
+    }
+
+    this.animState = 'idle';
+  }
+
   private fadeOutOthers(active: THREE.AnimationAction): void {
     const actions = [this.runAction, this.idleAction, this.deathAction];
     for (const action of actions) {
       if (!action || action === active) continue;
       action.paused = false;
       action.fadeOut(0.08);
-    }
-  }
-
-  private disposeFallback(): void {
-    this.fallbackMesh.geometry.dispose();
-    const material = this.fallbackMesh.material;
-    if (Array.isArray(material)) {
-      for (const mat of material) mat.dispose();
-    } else {
-      material.dispose();
     }
   }
 }

@@ -140,6 +140,67 @@
         text-shadow: 0 2px 8px rgba(0, 0, 0, 0.34);
       }
 
+      #main-menu-character-controls {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .main-menu-char-arrow {
+        position: absolute;
+        top: 56%;
+        width: clamp(54px, 9vw, 72px);
+        height: clamp(54px, 9vw, 72px);
+        border: 0;
+        border-radius: 999px;
+        font-family: var(--font-display);
+        font-size: clamp(28px, 4.8vw, 36px);
+        line-height: 1;
+        color: #134818;
+        background: linear-gradient(180deg, #b7ff8f 0%, #74df61 100%);
+        box-shadow: 0 6px 0 rgba(23, 92, 33, 0.75), 0 12px 20px rgba(0, 0, 0, 0.24);
+        cursor: pointer;
+        pointer-events: auto;
+        transform: translateY(-50%);
+        transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+      }
+
+      .main-menu-char-arrow:hover {
+        filter: brightness(1.07);
+      }
+
+      .main-menu-char-arrow:active {
+        transform: translateY(calc(-50% + 2px));
+        box-shadow: 0 4px 0 rgba(23, 92, 33, 0.75), 0 8px 14px rgba(0, 0, 0, 0.22);
+      }
+
+      #main-menu-char-prev {
+        left: clamp(16px, 7vw, 88px);
+      }
+
+      #main-menu-char-next {
+        right: clamp(16px, 7vw, 88px);
+      }
+
+      #main-menu-char-name {
+        position: absolute;
+        top: calc(56% + 56px);
+        left: 50%;
+        transform: translateX(-50%);
+        min-width: 132px;
+        text-align: center;
+        color: #d6ffe3;
+        font-size: clamp(14px, 3.8vw, 19px);
+        font-family: var(--font-ui);
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+        background: rgba(9, 48, 18, 0.34);
+        border: 1px solid rgba(187, 255, 174, 0.48);
+        border-radius: 999px;
+        padding: 4px 12px;
+      }
+
       @keyframes menu-logo-float {
         0% { transform: translateX(-50%) translateY(0); }
         50% { transform: translateX(-50%) translateY(-6px); }
@@ -169,6 +230,12 @@
       #main-menu.menu-leaving #main-menu-tutorial,
       #main-menu.menu-leaving #main-menu-settings {
         animation: menu-cta-out 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+      }
+
+      #main-menu.menu-leaving #main-menu-char-prev,
+      #main-menu.menu-leaving #main-menu-char-next,
+      #main-menu.menu-leaving #main-menu-char-name {
+        animation: menu-cta-out 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
       }
 
       #main-menu.menu-leaving #main-menu-tutorial {
@@ -743,6 +810,27 @@
           gap: 18px;
         }
 
+        .main-menu-char-arrow {
+          top: 54%;
+          width: 52px;
+          height: 52px;
+          font-size: 30px;
+        }
+
+        #main-menu-char-prev {
+          left: 10px;
+        }
+
+        #main-menu-char-next {
+          right: 10px;
+        }
+
+        #main-menu-char-name {
+          top: calc(54% + 50px);
+          font-size: 14px;
+          min-width: 118px;
+        }
+
         .tutorial-zone {
           min-height: 80px;
         }
@@ -760,6 +848,11 @@
     <section id="main-menu">
       <div id="main-menu-logo">Run 3 Endless</div>
       <p id="main-menu-subtitle">Arcade endless tunnel run</p>
+      <div id="main-menu-character-controls">
+        <button id="main-menu-char-prev" class="main-menu-char-arrow" type="button" aria-label="Previous character">&#8249;</button>
+        <button id="main-menu-char-next" class="main-menu-char-arrow" type="button" aria-label="Next character">&#8250;</button>
+        <div id="main-menu-char-name">Rabbit</div>
+      </div>
       <div id="main-menu-cta">
         <button id="main-menu-play" type="button">Play Run</button>
         <button id="main-menu-tutorial" type="button">Tutorial</button>

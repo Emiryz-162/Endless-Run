@@ -8,7 +8,16 @@ import { ChunkManager } from './world/ChunkManager';
 import { DifficultyManager } from './world/DifficultyManager';
 import { PatternLibrary } from './world/PatternLibrary';
 import { HUD, HudEffectsState } from './ui/HUD';
-import { DeathCause, DifficultyParams, GamePhase, InputFrame, PickupType, PlayerState, Surface } from './types';
+import {
+  DeathCause,
+  DifficultyParams,
+  GamePhase,
+  InputFrame,
+  PickupType,
+  PlayerCharacterId,
+  PlayerState,
+  Surface,
+} from './types';
 import { PerfSampler } from './core/PerfSampler';
 import { SurfaceSystem } from './player/SurfaceSystem';
 import { CONFIG } from './config';
@@ -57,6 +66,8 @@ const EMPTY_INPUT: InputFrame = {
 
 export class Game {
   private phase: GamePhase = GamePhase.MENU;
+  private readonly characterCycle: readonly PlayerCharacterId[] = ['rabbit', 'raccoon'];
+  private selectedCharacter: PlayerCharacterId = 'rabbit';
 
   private readonly loop:       GameLoop;
   private readonly renderer:   Renderer;
@@ -161,6 +172,8 @@ export class Game {
       () => {
         this.settingsModal.open();
       },
+      () => this.cycleCharacter(-1),
+      () => this.cycleCharacter(1),
       () => this.audio.playUiClick(),
     );
     this.tutorial   = new TutorialOverlay(() => this.audio.playUiClick());
@@ -184,6 +197,7 @@ export class Game {
     this.chunks.setObstacleRevealEnabled(false);
     this.player   = new PlayerController();
     this.playerVisual = new PlayerVisual(this.renderer.scene);
+    this.applySelectedCharacter();
     this.lastPlayerState = this.player.state;
     this.playerVisual.syncFromState(this.lastPlayerState);
 
@@ -264,6 +278,24 @@ export class Game {
     // Intentional no-op: simulation is frozen while settings modal is open in-game.
   }
 
+  private cycleCharacter(step: number): void {
+    const count = this.characterCycle.length;
+    const currentIndex = this.characterCycle.indexOf(this.selectedCharacter);
+    const safeCurrentIndex = currentIndex >= 0 ? currentIndex : 0;
+    const nextIndex = (safeCurrentIndex + step + count) % count;
+    this.selectedCharacter = this.characterCycle[nextIndex];
+    this.applySelectedCharacter();
+  }
+
+  private applySelectedCharacter(): void {
+    this.playerVisual.setCharacter(this.selectedCharacter);
+    this.menu.setCharacterName(this.getCharacterDisplayName(this.selectedCharacter));
+  }
+
+  private getCharacterDisplayName(character: PlayerCharacterId): string {
+    return character === 'raccoon' ? 'Raccoon' : 'Rabbit';
+  }
+
   private enterMenu(): void {
     this.phase = GamePhase.MENU;
     this.pausedBySettings = false;
@@ -276,6 +308,7 @@ export class Game {
     this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
     this.hud.hideOverlay();
     this.hud.setVisible(false);
+    this.applySelectedCharacter();
     this.menu.show();
   }
 
@@ -443,7 +476,7 @@ export class Game {
     this.tutorial.show(
       {
         title: 'Quick Tutorial',
-        body: 'Left and right sides move the rabbit. Center tap jumps.',
+        body: 'Left and right sides move your character. Center tap jumps.',
         hint: 'Tap anywhere to start.',
         blocking: true,
         zones: { left: true, center: true, right: true },
