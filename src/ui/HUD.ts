@@ -11,7 +11,6 @@ export interface HudEffectsState {
 interface GameOverActions {
   onRestart: () => void;
   onMainMenu: () => void;
-  onSettings: () => void;
 }
 
 // Minimal debug HUD: DOM text overlay only. No Three.js.
@@ -25,7 +24,6 @@ export class HUD {
   private readonly overlayScore: HTMLElement;
   private readonly overlayRestartBtn: HTMLButtonElement;
   private readonly overlayMainMenuBtn: HTMLButtonElement;
-  private readonly overlaySettingsBtn: HTMLButtonElement;
 
   constructor() {
     this.root = document.getElementById('hud')!;
@@ -35,7 +33,6 @@ export class HUD {
     this.overlayScore = document.getElementById('overlay-score')!;
     this.overlayRestartBtn = document.getElementById('overlay-restart') as HTMLButtonElement;
     this.overlayMainMenuBtn = document.getElementById('overlay-menu') as HTMLButtonElement;
-    this.overlaySettingsBtn = document.getElementById('overlay-settings') as HTMLButtonElement;
   }
 
   update(state: PlayerState, speed: number, effects: HudEffectsState): void {
@@ -58,7 +55,6 @@ export class HUD {
   setGameOverActions(actions: GameOverActions): void {
     this.overlayRestartBtn.onclick = actions.onRestart;
     this.overlayMainMenuBtn.onclick = actions.onMainMenu;
-    this.overlaySettingsBtn.onclick = actions.onSettings;
   }
 
   hideOverlay(): void {

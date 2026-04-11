@@ -241,17 +241,21 @@
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%) scale(1);
-        width: min(400px, calc(100% - 24px));
-        color: var(--ui-text);
-        background: rgba(10, 20, 36, 0.9);
-        border: 1px solid var(--ui-panel-border);
-        border-radius: 16px;
-        padding: 16px;
+        width: min(430px, calc(100% - 24px));
+        color: #0f3812;
+        background:
+          radial-gradient(120% 105% at 50% -10%, rgba(255, 255, 255, 0.4), transparent 56%),
+          linear-gradient(180deg, #c8ffab 0%, #8ced74 100%);
+        border: 2px solid rgba(22, 95, 31, 0.72);
+        border-radius: 22px;
+        padding: 18px;
         text-align: center;
         pointer-events: auto;
-        text-shadow: 1px 1px 3px var(--ui-shadow);
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.58);
         z-index: 22;
-        box-shadow: 0 18px 34px rgba(0, 0, 0, 0.38);
+        box-shadow:
+          0 8px 0 rgba(21, 84, 29, 0.75),
+          0 18px 34px rgba(0, 0, 0, 0.32);
       }
 
       #overlay:not(.hidden) {
@@ -270,36 +274,50 @@
       }
 
       #overlay h2 {
-        font-size: 28px;
-        margin-bottom: 6px;
+        color: #b8ff8c;
+        font-size: clamp(36px, 8vw, 54px);
+        margin-bottom: 2px;
+        -webkit-text-stroke: 2px #195a1f;
+        paint-order: stroke fill;
+        text-shadow:
+          0 6px 0 rgba(13, 64, 20, 0.9),
+          0 11px 18px rgba(0, 0, 0, 0.26);
         font-family: var(--font-display);
         letter-spacing: 0.02em;
+        line-height: 0.98;
       }
 
       #overlay-score {
-        font-size: 17px;
-        color: var(--ui-muted-text);
-        opacity: 0.95;
+        font-size: clamp(18px, 4.4vw, 24px);
+        color: #124416;
+        opacity: 1;
         font-family: var(--font-ui);
-        font-weight: 700;
-        margin-bottom: 12px;
+        font-weight: 800;
+        margin-top: 4px;
+        margin-bottom: 14px;
+        letter-spacing: 0.02em;
       }
 
       .overlay-actions {
         display: grid;
-        gap: 10px;
+        gap: 14px;
       }
 
       .overlay-button {
         width: 100%;
-        border: 0;
-        border-radius: 12px;
+        border: 1px solid rgba(22, 79, 29, 0.68);
+        border-radius: 14px;
         font-family: var(--font-ui);
         font-weight: 800;
         letter-spacing: 0.01em;
-        padding: 11px 12px;
+        padding: 12px 12px;
+        font-size: clamp(17px, 4.4vw, 21px);
         cursor: pointer;
-        transition: transform 0.14s ease, filter 0.14s ease;
+        transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+      }
+
+      .overlay-button:hover {
+        filter: brightness(1.06);
       }
 
       .overlay-button:active {
@@ -307,18 +325,15 @@
       }
 
       #overlay-restart {
-        background: linear-gradient(180deg, #78f060 0%, #35bb37 100%);
+        background: linear-gradient(180deg, #71f05d 0%, #31bb37 100%);
         color: #103612;
+        box-shadow: 0 6px 0 #248a2b, 0 11px 16px rgba(0, 0, 0, 0.2);
       }
 
       #overlay-menu {
-        background: linear-gradient(180deg, #82d4ff 0%, #4b93ff 100%);
-        color: #082a4d;
-      }
-
-      #overlay-settings {
         background: linear-gradient(180deg, #ffe28a 0%, #ffb64f 100%);
         color: #5a2f05;
+        box-shadow: 0 6px 0 #cf842d, 0 11px 16px rgba(0, 0, 0, 0.2);
       }
 
       #settings-modal {
@@ -489,7 +504,6 @@
       <div class="overlay-actions">
         <button id="overlay-restart" class="overlay-button" type="button">Play Again</button>
         <button id="overlay-menu" class="overlay-button" type="button">Main Menu</button>
-        <button id="overlay-settings" class="overlay-button" type="button">Settings</button>
       </div>
     </div>
     <div id="settings-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">

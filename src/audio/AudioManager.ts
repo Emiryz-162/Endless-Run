@@ -2,6 +2,7 @@ import { DeathCause } from '../types';
 import { GameSettings } from '../settings/GameSettings';
 
 type SfxKey =
+  | 'uiClick'
   | 'jump'
   | 'land'
   | 'surfaceShift'
@@ -25,6 +26,7 @@ type SfxBufferMap = Partial<Record<SfxKey, AudioBuffer>>;
 const BGM_PATH = '/assets/audio/music/bgm_main_loop.ogg';
 
 const SFX_CONFIG: Readonly<Record<SfxKey, { path: string; volume: number; voices: number }>> = {
+  uiClick: { path: '/assets/audio/sfx/ui/click.ogg', volume: 0.68, voices: 3 },
   jump: { path: '/assets/audio/sfx/player/jump.ogg', volume: 0.62, voices: 2 },
   land: { path: '/assets/audio/sfx/player/land.ogg', volume: 0.54, voices: 2 },
   surfaceShift: { path: '/assets/audio/sfx/player/surface_shift.ogg', volume: 0.5, voices: 2 },
@@ -56,6 +58,7 @@ export class AudioManager {
     this.bgm.volume = 0.45;
 
     this.sfxPools = {
+      uiClick: this.createSfxPool('uiClick'),
       jump: this.createSfxPool('jump'),
       land: this.createSfxPool('land'),
       surfaceShift: this.createSfxPool('surfaceShift'),
@@ -88,6 +91,10 @@ export class AudioManager {
 
   playJump(): void {
     this.playSfx('jump');
+  }
+
+  playUiClick(): void {
+    this.playSfx('uiClick');
   }
 
   playLand(): void {

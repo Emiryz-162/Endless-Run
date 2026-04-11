@@ -17,7 +17,10 @@ export class SettingsModal {
   private readonly fxToggle: HTMLInputElement;
   private readonly hapticsToggle: HTMLInputElement;
 
-  constructor(private readonly settings: GameSettings) {
+  constructor(
+    private readonly settings: GameSettings,
+    private readonly onUiClick: () => void,
+  ) {
     this.root = requireElement<HTMLElement>('settings-modal');
     this.panel = requireElement<HTMLElement>('settings-panel');
     this.openButton = requireElement<HTMLButtonElement>('settings-button');
@@ -32,17 +35,20 @@ export class SettingsModal {
 
   private attachEvents(): void {
     this.openButton.addEventListener('click', () => {
+      this.onUiClick();
       this.settings.triggerHaptic('light');
       this.open();
     });
 
     this.closeButton.addEventListener('click', () => {
+      this.onUiClick();
       this.settings.triggerHaptic('light');
       this.close();
     });
 
     this.root.addEventListener('click', (event) => {
       if (event.target !== this.root) return;
+      this.onUiClick();
       this.close();
     });
 
@@ -53,16 +59,19 @@ export class SettingsModal {
     });
 
     this.musicToggle.addEventListener('change', () => {
+      this.onUiClick();
       this.settings.setMusicEnabled(this.musicToggle.checked);
       this.settings.triggerHaptic('light');
     });
 
     this.fxToggle.addEventListener('change', () => {
+      this.onUiClick();
       this.settings.setFxEnabled(this.fxToggle.checked);
       this.settings.triggerHaptic('light');
     });
 
     this.hapticsToggle.addEventListener('change', () => {
+      this.onUiClick();
       this.settings.setHapticsEnabled(this.hapticsToggle.checked);
       this.settings.triggerHaptic('light');
     });

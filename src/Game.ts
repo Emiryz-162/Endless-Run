@@ -56,23 +56,29 @@ export class Game {
     this.difficulty = new DifficultyManager();
     this.hud        = new HUD();
     this.settings   = new GameSettings();
-    this.settingsModal = new SettingsModal(this.settings);
+    this.audio      = new AudioManager(this.settings);
+    this.settingsModal = new SettingsModal(this.settings, () => this.audio.playUiClick());
     this.menu       = new MainMenu(
-      () => this.startRunFromMenu(),
       () => {
+        this.audio.playUiClick();
+        this.startRunFromMenu();
+      },
+      () => {
+        this.audio.playUiClick();
         this.settings.triggerHaptic('light');
         this.settingsModal.open();
       },
     );
     this.hud.setGameOverActions({
-      onRestart: () => this.restartFromGameOver(),
-      onMainMenu: () => this.returnToMenuFromGameOver(),
-      onSettings: () => {
-        this.settings.triggerHaptic('light');
-        this.settingsModal.open();
+      onRestart: () => {
+        this.audio.playUiClick();
+        this.restartFromGameOver();
+      },
+      onMainMenu: () => {
+        this.audio.playUiClick();
+        this.returnToMenuFromGameOver();
       },
     });
-    this.audio      = new AudioManager(this.settings);
     this.perf       = new PerfSampler();
 
     const library = new PatternLibrary();
