@@ -439,6 +439,10 @@
         display: none;
       }
 
+      #main-menu:not(.hidden) ~ #hud {
+        display: none;
+      }
+
       #settings-button {
         position: absolute;
         top: calc(var(--ui-top-safe) + env(safe-area-inset-top, 0px));
@@ -967,7 +971,7 @@
     <button id="settings-button" type="button" aria-label="Open settings">
       <img src="/assets/icons/settings.svg" alt="Settings" />
     </button>
-    <div id="hud">
+    <div id="hud" class="hidden">
       <div id="hud-score-wrap">
         <div id="hud-score">Score: 0</div>
       </div>
