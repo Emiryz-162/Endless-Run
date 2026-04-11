@@ -9,11 +9,17 @@ function requireElement<T extends HTMLElement>(id: string): T {
 export class MainMenu {
   private readonly root: HTMLElement;
   private readonly playButton: HTMLButtonElement;
+  private readonly settingsButton: HTMLButtonElement;
 
-  constructor(private readonly onPlay: () => void) {
+  constructor(
+    private readonly onPlay: () => void,
+    private readonly onOpenSettings: () => void,
+  ) {
     this.root = requireElement<HTMLElement>('main-menu');
     this.playButton = requireElement<HTMLButtonElement>('main-menu-play');
+    this.settingsButton = requireElement<HTMLButtonElement>('main-menu-settings');
     this.playButton.addEventListener('click', () => this.onPlay());
+    this.settingsButton.addEventListener('click', () => this.onOpenSettings());
   }
 
   show(): void {

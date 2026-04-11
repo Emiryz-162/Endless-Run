@@ -34,6 +34,7 @@ export class Game {
   private readonly hud:        HUD;
   private readonly menu:       MainMenu;
   private readonly settings:   GameSettings;
+  private readonly settingsModal: SettingsModal;
   private readonly audio:      AudioManager;
   private readonly perf: PerfSampler;
   private lastPlayerState: PlayerState;
@@ -54,9 +55,15 @@ export class Game {
     this.input      = new InputManager();
     this.difficulty = new DifficultyManager();
     this.hud        = new HUD();
-    this.menu       = new MainMenu(() => this.startRunFromMenu());
     this.settings   = new GameSettings();
-    new SettingsModal(this.settings);
+    this.settingsModal = new SettingsModal(this.settings);
+    this.menu       = new MainMenu(
+      () => this.startRunFromMenu(),
+      () => {
+        this.settings.triggerHaptic('light');
+        this.settingsModal.open();
+      },
+    );
     this.audio      = new AudioManager(this.settings);
     this.perf       = new PerfSampler();
 

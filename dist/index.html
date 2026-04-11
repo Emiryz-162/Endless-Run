@@ -4,12 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Luckiest+Guy&display=swap" rel="stylesheet" />
     <title>Run 3 Endless</title>
     <style>
       :root {
         --ui-top-safe: 45px;
-        --menu-chip-bg: rgba(10, 18, 36, 0.64);
-        --menu-chip-border: rgba(255, 255, 255, 0.26);
+        --font-display: "Luckiest Guy", "Baloo 2", "Fredoka", "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+        --font-ui: "Baloo 2", "Fredoka", "Trebuchet MS", "Segoe UI", sans-serif;
       }
 
       @media (pointer: coarse) {
@@ -29,7 +32,7 @@
         height: 100%;
         overflow: hidden;
         background: var(--ui-shadow);
-        font-family: "Trebuchet MS", "Avenir Next", "Segoe UI", sans-serif;
+        font-family: var(--font-ui);
       }
 
       #game-canvas {
@@ -52,7 +55,9 @@
         pointer-events: none;
         text-shadow: 1px 1px 2px var(--ui-shadow);
         line-height: 1.8;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-family: var(--font-ui);
+        font-weight: 600;
+        letter-spacing: 0.01em;
         z-index: 12;
       }
 
@@ -78,85 +83,92 @@
         pointer-events: none;
       }
 
-      #main-menu::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background:
-          linear-gradient(to bottom, rgba(5, 10, 22, 0.36), rgba(5, 10, 22, 0.08) 28%, rgba(5, 10, 22, 0.5));
-        pointer-events: none;
-      }
-
       #main-menu-logo {
-        position: relative;
         position: absolute;
         top: calc(16px + env(safe-area-inset-top, 0px));
         left: 50%;
         transform: translateX(-50%);
-        color: #f7fbff;
-        font-size: clamp(14px, 3.3vw, 18px);
-        font-weight: 800;
-        letter-spacing: 0.08em;
+        color: #b8ff8c;
+        font-size: clamp(46px, 10vw, 98px);
+        font-weight: 400;
+        letter-spacing: 0.01em;
+        line-height: 1.02;
+        text-align: center;
         text-transform: uppercase;
-        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
-        border: 1px solid var(--menu-chip-border);
-        border-radius: 999px;
-        background: var(--menu-chip-bg);
-        padding: 7px 12px;
-        backdrop-filter: blur(4px);
+        font-family: var(--font-display);
+        -webkit-text-stroke: 2.6px #195a1f;
+        paint-order: stroke fill;
+        text-shadow:
+          0 8px 0 rgba(13, 64, 20, 0.9),
+          0 13px 20px rgba(0, 0, 0, 0.34);
+        background: none;
+        border: 0;
+        padding: 0;
       }
 
       #main-menu-cta {
         position: absolute;
         left: 50%;
-        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(34px + env(safe-area-inset-bottom, 0px));
         transform: translateX(-50%);
-        width: min(430px, calc(100% - 24px));
-        padding: 12px;
-        border-radius: 16px;
-        border: 1px solid var(--menu-chip-border);
-        background: rgba(9, 18, 34, 0.66);
-        backdrop-filter: blur(4px);
-        box-shadow: 0 14px 28px rgba(0, 0, 0, 0.28);
+        width: min(380px, calc(100% - 24px));
+        display: grid;
+        gap: 16px;
         pointer-events: auto;
       }
 
       #main-menu-play {
         width: 100%;
         border: 0;
-        border-radius: 12px;
-        background: linear-gradient(135deg, #ffbf3f, #ff8f44);
-        color: #1a120a;
-        font-size: clamp(17px, 4.6vw, 20px);
+        border-radius: 14px;
+        background: linear-gradient(180deg, #6ff058 0%, #35bb37 100%);
+        color: #103612;
+        font-size: clamp(20px, 5.4vw, 26px);
         font-weight: 800;
         letter-spacing: 0.01em;
-        padding: 12px 14px;
+        padding: 13px 14px;
+        font-family: var(--font-ui);
         cursor: pointer;
-        transition: transform 0.14s ease, filter 0.14s ease;
+        box-shadow: 0 8px 0 #27892a, 0 14px 22px rgba(0, 0, 0, 0.22);
+        transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
       }
 
       #main-menu-play:hover {
-        filter: brightness(1.05);
+        filter: brightness(1.07);
       }
 
       #main-menu-play:active {
-        transform: translateY(1px) scale(0.99);
+        transform: translateY(3px) scale(0.995);
+        box-shadow: 0 5px 0 #27892a, 0 10px 16px rgba(0, 0, 0, 0.2);
       }
 
-      .menu-subtitle {
-        margin-bottom: 10px;
-        font-size: 14px;
-        color: #e8f4ff;
-        opacity: 0.95;
-        line-height: 1.4;
+      #main-menu-settings {
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #ffe28a 0%, #ffb64f 100%);
+        color: #5a2f05;
+        font-size: clamp(16px, 4.5vw, 20px);
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        padding: 11px 14px;
+        font-family: var(--font-ui);
+        cursor: pointer;
+        box-shadow: 0 6px 0 #d2832a, 0 12px 18px rgba(0, 0, 0, 0.2);
+        transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
       }
 
-      .menu-hint {
-        margin-top: 8px;
-        font-size: 12px;
-        color: #cce3f8;
-        text-align: center;
-        opacity: 0.92;
+      #main-menu-settings:hover {
+        filter: brightness(1.05);
+      }
+
+      #main-menu-settings:active {
+        transform: translateY(2px) scale(0.997);
+        box-shadow: 0 4px 0 #d2832a, 0 8px 12px rgba(0, 0, 0, 0.18);
+      }
+
+      #main-menu:not(.hidden) ~ #settings-button {
+        display: none;
       }
 
       #settings-button {
@@ -172,6 +184,8 @@
         border: 1px solid var(--ui-panel-border);
         border-radius: 999px;
         cursor: pointer;
+        font-family: var(--font-ui);
+        font-weight: 700;
         z-index: 20;
         transition: transform 0.14s ease, filter 0.14s ease;
       }
@@ -208,12 +222,15 @@
       #overlay h2 {
         font-size: 28px;
         margin-bottom: 8px;
+        font-family: var(--font-display);
+        letter-spacing: 0.02em;
       }
 
       #overlay p {
         font-size: 16px;
         color: var(--ui-muted-text);
         opacity: 0.95;
+        font-family: var(--font-ui);
       }
 
       #settings-modal {
@@ -239,6 +256,7 @@
         padding: 14px;
         outline: none;
         box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+        font-family: var(--font-ui);
       }
 
       .settings-head {
@@ -250,6 +268,8 @@
 
       .settings-head h2 {
         font-size: 18px;
+        font-family: var(--font-display);
+        letter-spacing: 0.02em;
       }
 
       #settings-close {
@@ -259,6 +279,8 @@
         border-radius: 8px;
         padding: 4px 8px;
         cursor: pointer;
+        font-family: var(--font-ui);
+        font-weight: 700;
       }
 
       .settings-row {
@@ -267,6 +289,8 @@
         justify-content: space-between;
         padding: 10px 0;
         font-size: 16px;
+        font-family: var(--font-ui);
+        font-weight: 600;
       }
 
       .settings-row input[type="checkbox"] {
@@ -282,17 +306,19 @@
       @media (max-width: 640px) {
         #main-menu-logo {
           top: calc(10px + env(safe-area-inset-top, 0px));
-          font-size: 13px;
-          padding: 6px 10px;
+          -webkit-text-stroke-width: 2px;
+          font-size: clamp(38px, 11.5vw, 74px);
+          line-height: 1.04;
         }
 
         #main-menu-cta {
-          padding: 10px;
-          border-radius: 14px;
+          width: min(320px, calc(100% - 24px));
+          bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+          gap: 12px;
         }
       }
     </style>
-    <script type="module" crossorigin src="/assets/index-428ku3Oy.js"></script>
+    <script type="module" crossorigin src="/assets/index-BcR5zYdi.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/three-GksPR3FL.js">
   </head>
   <body>
@@ -300,9 +326,8 @@
     <section id="main-menu">
       <div id="main-menu-logo">Run 3 Endless</div>
       <div id="main-menu-cta">
-        <p class="menu-subtitle">Bunny is ready. Tap play to start the run.</p>
         <button id="main-menu-play" type="button">Play Run</button>
-        <p class="menu-hint">Move: left/right keys or screen sides. Jump: space/up or center tap/swipe up.</p>
+        <button id="main-menu-settings" type="button">Settings</button>
       </div>
     </section>
     <button id="settings-button" type="button" aria-label="Open settings">
@@ -349,6 +374,6 @@
           <input id="settings-haptics" type="checkbox" />
         </label>
       </div>
-    </div>
+    </div>
   </body>
 </html>

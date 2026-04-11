@@ -74,13 +74,12 @@ export class SettingsModal {
     this.hapticsToggle.checked = state.hapticsEnabled;
   }
 
-  private open(): void {
+  open(): void {
     this.root.classList.remove('hidden');
     this.panel.focus();
   }
 
-  private close(): void {
+  close(): void {
     this.root.classList.add('hidden');
   }
 }
-
