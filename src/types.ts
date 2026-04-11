@@ -10,6 +10,7 @@ export const enum Surface {
 // ─── Game Phase ────────────────────────────────────────────────────────────
 export const enum GamePhase {
   MENU     = 'menu',
+  TUTORIAL = 'tutorial',
   PLAYING  = 'playing',
   PAUSED   = 'paused',
   DYING    = 'dying',

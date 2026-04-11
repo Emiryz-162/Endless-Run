@@ -42,6 +42,7 @@ function shiftSurface(surface: Surface, direction: 1 | -1): Surface {
 
 export class ChunkManager {
   private static readonly RECENT_PICKUP_INIT = -9999;
+  private static readonly TUTORIAL_OBSTACLE_COUNT = 3;
   private readonly pool: ObjectPool<Chunk>;
   private readonly active: Chunk[] = [];
   private nextIndex = 0;
@@ -55,6 +56,11 @@ export class ChunkManager {
   private comfortPrimarySurface: Surface = Surface.FLOOR;
   private comfortPrimaryStreak = 0;
   private obstacleRevealEnabled = false;
+  private tutorialMode = false;
+  private tutorialObstacleStartChunk = Number.POSITIVE_INFINITY;
+  private tutorialPickupStartChunk = Number.POSITIVE_INFINITY;
+  private tutorialPickupEndChunk = Number.POSITIVE_INFINITY;
+  private tutorialPickupType: PickupType | -1 = -1;
   private readonly pickupLastChunkByType: [number, number, number, number] = [
     ChunkManager.RECENT_PICKUP_INIT,
     ChunkManager.RECENT_PICKUP_INIT,
@@ -205,19 +211,54 @@ export class ChunkManager {
       difficultyStep: 0,
     };
 
-    for (let i = 0; i < CONFIG.CHUNKS_AHEAD + 1; i++) {
+    for (let i = 0; i < this.getTargetChunksAhead() + 1; i++) {
       this.spawnChunk(startParams, false);
     }
+  }
+
+  setTutorialMode(enabled: boolean): void {
+    this.tutorialMode = enabled;
+    this.tutorialObstacleStartChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupStartChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupEndChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupType = -1;
+  }
+
+  getNextChunkIndex(): number {
+    return this.nextIndex;
+  }
+
+  startTutorialObstacleSequence(startChunkIndex: number): void {
+    this.tutorialObstacleStartChunk = Math.max(0, Math.floor(startChunkIndex));
+  }
+
+  startTutorialPickupSequence(startChunkIndex: number, pickupType: PickupType, spanChunks = 1): void {
+    this.tutorialPickupStartChunk = Math.max(0, Math.floor(startChunkIndex));
+    this.tutorialPickupEndChunk = this.tutorialPickupStartChunk + Math.max(0, Math.floor(spanChunks) - 1);
+    this.tutorialPickupType = pickupType;
+  }
+
+  clearTutorialPickupSequence(): void {
+    this.tutorialPickupStartChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupEndChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupType = -1;
   }
 
   private spawnAhead(playerZ: number, difficulty: DifficultyParams): void {
     const lastChunk = this.active[this.active.length - 1];
     const frontZ = lastChunk ? lastChunk.worldZ - CONFIG.CHUNK_LENGTH : 0;
-    const targetFrontZ = playerZ - CONFIG.CHUNKS_AHEAD * CONFIG.CHUNK_LENGTH;
+    const targetFrontZ = playerZ - this.getTargetChunksAhead() * CONFIG.CHUNK_LENGTH;
 
     if (frontZ > targetFrontZ) {
       this.spawnChunk(difficulty, true);
     }
+  }
+
+  private getTargetChunksAhead(): number {
+    if (this.tutorialMode) {
+      return Math.max(1, CONFIG.TUTORIAL.CHUNKS_AHEAD);
+    }
+    return CONFIG.CHUNKS_AHEAD;
   }
 
   private spawnChunk(difficulty: DifficultyParams, fadeIn: boolean): void {
@@ -263,6 +304,10 @@ export class ChunkManager {
   }
 
   private generateChunkData(index: number, difficulty: DifficultyParams): ChunkData {
+    if (this.tutorialMode) {
+      return this.generateTutorialChunkData(index);
+    }
+
     const rng = seededRandom((index ^ this.runSeed) >>> 0);
 
     if (index < CONFIG.GENERATION.SAFE_START_CHUNKS) {
@@ -324,6 +369,53 @@ export class ChunkManager {
       index,
       pattern: `${layoutKind.toUpperCase()}_${depletion.mode.toUpperCase()}_COMFORT_${patternHint.name}`,
       forceShiftToSurface: comfort.primary,
+      surfaces,
+    };
+  }
+
+  private generateTutorialChunkData(index: number): ChunkData {
+    const surfaces = this.createSolidSurfaces();
+    const center = Math.floor(N / 2);
+
+    const start = this.tutorialObstacleStartChunk;
+    if (Number.isFinite(start)) {
+      const relative = index - start;
+      let obstacleType: ObstacleType | -1 = -1;
+      if (relative >= 0 && relative < ChunkManager.TUTORIAL_OBSTACLE_COUNT) {
+        if (relative === 0) {
+          obstacleType = ObstacleType.MUSHROOM;
+        } else if (relative === 1) {
+          obstacleType = ObstacleType.TREE;
+        } else if (relative === 2) {
+          obstacleType = ObstacleType.THORN_BALL_RAIL;
+        }
+
+        if (obstacleType >= 0) {
+          for (let s = 0; s < 4; s++) {
+            surfaces[s as Surface][center].obstacleType = obstacleType;
+          }
+        }
+      }
+    }
+
+    if (
+      Number.isFinite(this.tutorialPickupStartChunk) &&
+      this.tutorialPickupType >= 0 &&
+      index >= this.tutorialPickupStartChunk &&
+      index <= this.tutorialPickupEndChunk
+    ) {
+      for (let s = 0; s < 4; s++) {
+        const tile = surfaces[s as Surface][center];
+        tile.obstacleType = -1;
+        tile.pickupType = this.tutorialPickupType;
+      }
+    }
+
+    this.sanitizeTileOccupancy(surfaces);
+    return {
+      index,
+      pattern: `TUTORIAL_${index}`,
+      forceShiftToSurface: -1,
       surfaces,
     };
   }

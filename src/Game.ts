@@ -8,7 +8,7 @@ import { ChunkManager } from './world/ChunkManager';
 import { DifficultyManager } from './world/DifficultyManager';
 import { PatternLibrary } from './world/PatternLibrary';
 import { HUD, HudEffectsState } from './ui/HUD';
-import { DeathCause, DifficultyParams, GamePhase, PickupType, PlayerState } from './types';
+import { DeathCause, DifficultyParams, GamePhase, InputFrame, PickupType, PlayerState, Surface } from './types';
 import { PerfSampler } from './core/PerfSampler';
 import { SurfaceSystem } from './player/SurfaceSystem';
 import { CONFIG } from './config';
@@ -17,6 +17,40 @@ import { GameSettings } from './settings/GameSettings';
 import { SettingsModal } from './ui/SettingsModal';
 import { MainMenu } from './ui/MainMenu';
 import { SpeedLinesOverlay } from './ui/SpeedLinesOverlay';
+import { TutorialOverlay } from './ui/TutorialOverlay';
+
+type TutorialStage =
+  | 'intro'
+  | 'move-burst'
+  | 'prompt-surface-shift'
+  | 'await-surface-shift'
+  | 'post-shift-delay'
+  | 'prompt-obstacle-start'
+  | 'prompt-obstacle-cue'
+  | 'obstacle-run'
+  | 'prompt-pickup-cue'
+  | 'pickup-run'
+  | 'post-pickup-finish-delay'
+  | 'prompt-complete';
+
+interface TutorialObstacleCue {
+  chunkOffset: number;
+  title: string;
+  body: string;
+}
+
+interface TutorialPickupCue {
+  type: PickupType;
+  title: string;
+  body: string;
+}
+
+const EMPTY_INPUT: InputFrame = {
+  moveLeft: false,
+  moveRight: false,
+  jump: false,
+  restart: false,
+};
 
 // Top-level orchestrator. Owns all systems, drives the state machine.
 // Nothing outside this class wires systems together.
@@ -34,6 +68,7 @@ export class Game {
   private readonly playerVisual: PlayerVisual;
   private readonly hud:        HUD;
   private readonly menu:       MainMenu;
+  private readonly tutorial:   TutorialOverlay;
   private readonly settings:   GameSettings;
   private readonly settingsModal: SettingsModal;
   private readonly audio:      AudioManager;
@@ -54,6 +89,53 @@ export class Game {
   private miniDashTimer = 0;
   private pausedBySettings = false;
   private speedLineIntensity = 0;
+  private tutorialStage: TutorialStage = 'intro';
+  private tutorialMoveStartDistance = 0;
+  private tutorialShiftOrigin: Surface = Surface.FLOOR;
+  private tutorialPostShiftDelay = 0;
+  private tutorialSurfaceReminderTimer = 0;
+  private tutorialObstacleStartChunk = Number.POSITIVE_INFINITY;
+  private tutorialLastObstacleChunk = Number.POSITIVE_INFINITY;
+  private tutorialObstacleCueIndex = 0;
+  private tutorialPickupCueIndex = 0;
+  private tutorialActivePickupType: PickupType | -1 = -1;
+  private tutorialPickupChunk = Number.POSITIVE_INFINITY;
+  private tutorialPickupCueShown = false;
+  private tutorialCompleteDelayTimer = 0;
+  private readonly tutorialObstacleCues: TutorialObstacleCue[] = [
+    {
+      chunkOffset: 0,
+      title: 'Mushroom Ahead',
+      body: 'Jump over it or sidestep to stay safe.',
+    },
+    {
+      chunkOffset: 1,
+      title: 'Tree Ahead',
+      body: 'Trees are taller, so side movement is the safer choice.',
+    },
+    {
+      chunkOffset: 2,
+      title: 'Thorn Rail Ahead',
+      body: 'Time your jump and keep your lane clean.',
+    },
+  ];
+  private readonly tutorialPickupCues: TutorialPickupCue[] = [
+    {
+      type: PickupType.SHIELD,
+      title: 'Pickup 1/3: Shield',
+      body: 'Grab the shield. It protects you from one mistake.',
+    },
+    {
+      type: PickupType.SLOW_TIME,
+      title: 'Pickup 2/3: Slow Time',
+      body: 'Collect slow time to make reaction windows easier.',
+    },
+    {
+      type: PickupType.MINI_DASH,
+      title: 'Pickup 3/3: Mini Dash',
+      body: 'Collect mini dash for a short burst of speed.',
+    },
+  ];
 
   constructor(canvas: HTMLCanvasElement) {
     this.loop       = new GameLoop();
@@ -75,11 +157,13 @@ export class Game {
     );
     this.menu       = new MainMenu(
       () => this.startRunFromMenu(),
+      () => this.startTutorialFromMenu(),
       () => {
         this.settingsModal.open();
       },
       () => this.audio.playUiClick(),
     );
+    this.tutorial   = new TutorialOverlay(() => this.audio.playUiClick());
     this.hud.setGameOverActions({
       onRestart: () => {
         this.audio.playUiClick();
@@ -96,6 +180,7 @@ export class Game {
 
     const library = new PatternLibrary();
     this.chunks   = new ChunkManager(this.renderer.scene, library);
+    this.chunks.setTutorialMode(false);
     this.chunks.setObstacleRevealEnabled(false);
     this.player   = new PlayerController();
     this.playerVisual = new PlayerVisual(this.renderer.scene);
@@ -114,6 +199,11 @@ export class Game {
     switch (this.phase) {
       case GamePhase.MENU:
         this.tickMenu(dt, input);
+        this.speedLineIntensity = 0;
+        break;
+
+      case GamePhase.TUTORIAL:
+        this.tickTutorial(dt, input);
         this.speedLineIntensity = 0;
         break;
 
@@ -144,7 +234,10 @@ export class Game {
     }
 
     if (this.phase !== GamePhase.PAUSED) {
-      this.playerVisual.update(dt, this.lastPlayerState, this.phase);
+      const visualPhase = this.phase === GamePhase.TUTORIAL && this.isTutorialFrozen()
+        ? GamePhase.PAUSED
+        : this.phase;
+      this.playerVisual.update(dt, this.lastPlayerState, visualPhase);
     }
     this.input.clearOneShot();
     this.speedLines.update(dt, this.speedLineIntensity);
@@ -174,9 +267,12 @@ export class Game {
   private enterMenu(): void {
     this.phase = GamePhase.MENU;
     this.pausedBySettings = false;
+    this.chunks.setTutorialMode(false);
+    this.tutorial.hide();
     this.camera.setMenuRig(true);
     this.camera.setDeathFallFocus(false);
     this.camera.snap(this.lastPlayerState);
+    this.settingsButtonEl.classList.remove('hidden');
     this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
     this.hud.hideOverlay();
     this.hud.setVisible(false);
@@ -185,13 +281,29 @@ export class Game {
 
   private startRunFromMenu(): void {
     this.audio.playRestart();
+    this.chunks.setTutorialMode(false);
+    this.tutorial.hide();
     this.reset();
+    this.settingsButtonEl.classList.remove('hidden');
     this.settingsButtonEl.classList.add('ui-pending-entry');
     this.menu.hide();
     this.playInGameTopUiEntrance();
     this.camera.setMenuRig(false);
     this.pausedBySettings = false;
     this.phase = GamePhase.PLAYING;
+  }
+
+  private startTutorialFromMenu(): void {
+    this.audio.playRestart();
+    this.chunks.setTutorialMode(true);
+    this.reset();
+    this.menu.hide();
+    this.camera.setMenuRig(false);
+    this.phase = GamePhase.TUTORIAL;
+    this.settingsButtonEl.classList.add('hidden');
+    this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
+    this.hud.setVisible(false);
+    this.startTutorialIntro();
   }
 
   private playInGameTopUiEntrance(): void {
@@ -235,6 +347,456 @@ export class Game {
     if (!this.pausedBySettings) return;
     this.pausedBySettings = false;
     this.phase = GamePhase.PLAYING;
+  }
+
+  private tickTutorial(dt: number, input: ReturnType<InputManager['poll']>): void {
+    switch (this.tutorialStage) {
+      case 'intro':
+      case 'prompt-surface-shift':
+      case 'prompt-obstacle-start':
+      case 'prompt-obstacle-cue':
+      case 'prompt-pickup-cue':
+      case 'prompt-complete':
+        this.tickTutorialFrozen(dt);
+        return;
+
+      case 'move-burst':
+        this.runTutorialSimulation(dt, EMPTY_INPUT);
+        if (
+          this.lastPlayerState.distanceTraveled - this.tutorialMoveStartDistance >=
+          CONFIG.TUTORIAL.MOVE_BURST_DISTANCE
+        ) {
+          this.showSurfaceShiftPrompt();
+        }
+        return;
+
+      case 'await-surface-shift':
+        this.runTutorialSimulation(dt, input);
+        if (this.hasShiftedAwayFromTutorialOrigin()) {
+          this.startPostShiftDelay();
+          return;
+        }
+        this.tutorialSurfaceReminderTimer = Math.max(0, this.tutorialSurfaceReminderTimer - dt);
+        if (this.tutorialSurfaceReminderTimer <= 0) {
+          this.showSurfaceShiftReminderPrompt();
+        }
+        return;
+
+      case 'post-shift-delay':
+        this.runTutorialSimulation(dt, input);
+        this.tutorialPostShiftDelay = Math.max(0, this.tutorialPostShiftDelay - dt);
+        if (this.tutorialPostShiftDelay <= 0) {
+          this.showObstacleStartPrompt();
+        }
+        return;
+
+      case 'obstacle-run':
+        if (this.runTutorialSimulation(dt, input)) {
+          this.teleportToMushroomIntroAfterDeath();
+          return;
+        }
+        this.maybeShowTutorialObstacleCue();
+        this.maybeStartTutorialPickups();
+        return;
+
+      case 'pickup-run':
+        if (this.runTutorialSimulation(dt, input)) {
+          this.teleportToMushroomIntroAfterDeath();
+          return;
+        }
+        this.maybeShowTutorialPickupCue();
+        this.maybeAdvancePickupTraining();
+        return;
+
+      case 'post-pickup-finish-delay':
+        if (this.runTutorialSimulation(dt, input)) {
+          this.teleportToMushroomIntroAfterDeath();
+          return;
+        }
+        this.tutorialCompleteDelayTimer = Math.max(0, this.tutorialCompleteDelayTimer - dt);
+        if (this.tutorialCompleteDelayTimer <= 0) {
+          this.showTutorialCompletePrompt();
+        }
+        return;
+    }
+  }
+
+  private tickTutorialFrozen(dt: number): void {
+    this.playerVisual.syncFromState(this.lastPlayerState);
+    this.camera.update(dt, this.lastPlayerState);
+  }
+
+  private startTutorialIntro(): void {
+    this.tutorialStage = 'intro';
+    this.tutorialMoveStartDistance = this.lastPlayerState.distanceTraveled;
+    this.tutorialShiftOrigin = this.lastPlayerState.surface;
+    this.tutorialPostShiftDelay = 0;
+    this.tutorialSurfaceReminderTimer = 0;
+    this.tutorialObstacleStartChunk = Number.POSITIVE_INFINITY;
+    this.tutorialLastObstacleChunk = Number.POSITIVE_INFINITY;
+    this.tutorialObstacleCueIndex = 0;
+    this.tutorialPickupCueIndex = 0;
+    this.tutorialActivePickupType = -1;
+    this.tutorialPickupChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupCueShown = false;
+    this.tutorialCompleteDelayTimer = 0;
+    this.chunks.clearTutorialPickupSequence();
+    this.tutorial.show(
+      {
+        title: 'Quick Tutorial',
+        body: 'Left and right sides move the rabbit. Center tap jumps.',
+        hint: 'Tap anywhere to start.',
+        blocking: true,
+        zones: { left: true, center: true, right: true },
+      },
+      () => this.beginTutorialMoveBurst(),
+    );
+  }
+
+  private beginTutorialMoveBurst(): void {
+    this.tutorial.hide();
+    this.input.clearOneShot();
+    this.tutorialMoveStartDistance = this.lastPlayerState.distanceTraveled;
+    this.tutorialStage = 'move-burst';
+  }
+
+  private showSurfaceShiftPrompt(): void {
+    this.tutorialStage = 'prompt-surface-shift';
+    this.tutorial.show(
+      {
+        title: 'Surface Shift',
+        body: 'Hold left or right until the edge to snap onto a wall.',
+        hint: 'Either side works.',
+        actionLabel: 'Start',
+        blocking: true,
+        zones: { left: true, right: true },
+      },
+      () => this.beginSurfaceShiftPractice(),
+    );
+  }
+
+  private showSurfaceShiftReminderPrompt(): void {
+    this.tutorialStage = 'prompt-surface-shift';
+    this.tutorial.show(
+      {
+        title: 'Need A Shift',
+        body: 'Move to an edge and switch to a wall to continue.',
+        hint: 'Keep holding left or right at the edge.',
+        actionLabel: 'Try Again',
+        blocking: true,
+        zones: { left: true, right: true },
+      },
+      () => this.resumeSurfaceShiftPractice(),
+    );
+  }
+
+  private beginSurfaceShiftPractice(): void {
+    this.tutorial.hide();
+    this.input.clearOneShot();
+    this.tutorialShiftOrigin = this.lastPlayerState.targetSurface;
+    this.tutorialSurfaceReminderTimer = CONFIG.TUTORIAL.SURFACE_SHIFT_REMINDER_SECONDS;
+    this.tutorialStage = 'await-surface-shift';
+  }
+
+  private resumeSurfaceShiftPractice(): void {
+    this.tutorial.hide();
+    this.input.clearOneShot();
+    this.tutorialSurfaceReminderTimer = CONFIG.TUTORIAL.SURFACE_SHIFT_REMINDER_SECONDS;
+    this.tutorialStage = 'await-surface-shift';
+  }
+
+  private startPostShiftDelay(): void {
+    this.tutorialStage = 'post-shift-delay';
+    this.tutorialPostShiftDelay = 1.4;
+  }
+
+  private showObstacleStartPrompt(): void {
+    this.tutorialStage = 'prompt-obstacle-start';
+    if (!Number.isFinite(this.tutorialObstacleStartChunk)) {
+      this.tutorialObstacleStartChunk =
+        this.chunks.getNextChunkIndex() + CONFIG.TUTORIAL.SEQUENCE_SPAWN_CHUNK_OFFSET;
+      this.tutorialLastObstacleChunk = this.tutorialObstacleStartChunk + this.tutorialObstacleCues.length - 1;
+      this.chunks.startTutorialObstacleSequence(this.tutorialObstacleStartChunk);
+    }
+    this.tutorial.show(
+      {
+        title: 'Great',
+        body: 'Now we can learn obstacles.',
+        hint: 'Tap to continue.',
+        blocking: true,
+        zones: { left: true, center: true, right: true },
+      },
+      () => this.beginObstacleRun(),
+    );
+  }
+
+  private beginObstacleRun(): void {
+    this.tutorial.hide();
+    this.input.clearOneShot();
+    this.tutorialObstacleCueIndex = 0;
+    this.tutorialPickupCueIndex = 0;
+    this.tutorialActivePickupType = -1;
+    this.tutorialPickupChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupCueShown = false;
+    this.tutorialCompleteDelayTimer = 0;
+    this.tutorialStage = 'obstacle-run';
+  }
+
+  private teleportToMushroomIntroAfterDeath(): void {
+    this.chunks.setTutorialMode(true);
+    this.reset();
+    this.phase = GamePhase.TUTORIAL;
+    this.camera.setMenuRig(false);
+    this.settingsButtonEl.classList.add('hidden');
+    this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
+    this.hud.setVisible(false);
+
+    this.tutorialObstacleCueIndex = 0;
+    this.tutorialPickupCueIndex = 0;
+    this.tutorialActivePickupType = -1;
+    this.tutorialPickupChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupCueShown = false;
+    this.tutorialCompleteDelayTimer = 0;
+    this.chunks.clearTutorialPickupSequence();
+
+    this.tutorialObstacleStartChunk =
+      this.chunks.getNextChunkIndex() + CONFIG.TUTORIAL.SEQUENCE_SPAWN_CHUNK_OFFSET;
+    this.tutorialLastObstacleChunk = this.tutorialObstacleStartChunk + this.tutorialObstacleCues.length - 1;
+    this.chunks.startTutorialObstacleSequence(this.tutorialObstacleStartChunk);
+
+    const mushroomCue = this.tutorialObstacleCues[0];
+    this.tutorialStage = 'prompt-obstacle-cue';
+    this.tutorial.show(
+      {
+        title: `${mushroomCue.title} (Retry)`,
+        body: mushroomCue.body,
+        hint: 'Tap to continue.',
+        blocking: true,
+        zones: { left: true, center: true, right: true },
+      },
+      () => {
+        this.tutorial.hide();
+        this.input.clearOneShot();
+        this.tutorialObstacleCueIndex = 1;
+        this.tutorialStage = 'obstacle-run';
+      },
+    );
+  }
+
+  private maybeShowTutorialObstacleCue(): void {
+    if (this.tutorialObstacleCueIndex >= this.tutorialObstacleCues.length) return;
+    if (!Number.isFinite(this.tutorialObstacleStartChunk)) return;
+
+    const cue = this.tutorialObstacleCues[this.tutorialObstacleCueIndex];
+    const chunkIndex = this.tutorialObstacleStartChunk + cue.chunkOffset;
+    const cueTriggerDistance =
+      this.chunkCenterDistance(chunkIndex) - CONFIG.TUTORIAL.OBSTACLE_CALLAHEAD_DISTANCE;
+
+    if (this.lastPlayerState.distanceTraveled < cueTriggerDistance) return;
+
+    this.tutorialStage = 'prompt-obstacle-cue';
+    this.tutorialObstacleCueIndex++;
+    this.tutorial.show(
+      {
+        title: cue.title,
+        body: cue.body,
+        hint: 'Tap to continue.',
+        blocking: true,
+        zones: { left: true, center: true, right: true },
+      },
+      () => {
+        this.tutorial.hide();
+        this.input.clearOneShot();
+        this.tutorialStage = 'obstacle-run';
+      },
+    );
+  }
+
+  private maybeStartTutorialPickups(): void {
+    if (this.tutorialObstacleCueIndex < this.tutorialObstacleCues.length) return;
+    if (!Number.isFinite(this.tutorialLastObstacleChunk)) return;
+
+    const finishDistance =
+      this.chunkCenterDistance(this.tutorialLastObstacleChunk) +
+      CONFIG.TUTORIAL.COMPLETE_AFTER_LAST_OBSTACLE_DISTANCE;
+
+    if (this.lastPlayerState.distanceTraveled < finishDistance) return;
+
+    this.startTutorialPickupTraining();
+  }
+
+  private startTutorialPickupTraining(): void {
+    this.tutorialPickupCueIndex = 0;
+    this.spawnNextTutorialPickup();
+  }
+
+  private spawnNextTutorialPickup(): void {
+    if (this.tutorialPickupCueIndex >= this.tutorialPickupCues.length) {
+      this.showTutorialCompletePrompt();
+      return;
+    }
+
+    const cue = this.tutorialPickupCues[this.tutorialPickupCueIndex];
+    this.tutorialActivePickupType = cue.type;
+    this.tutorialPickupChunk =
+      this.chunks.getNextChunkIndex() + CONFIG.TUTORIAL.SEQUENCE_SPAWN_CHUNK_OFFSET;
+    this.tutorialPickupCueShown = false;
+    this.chunks.startTutorialPickupSequence(
+      this.tutorialPickupChunk,
+      cue.type,
+      CONFIG.TUTORIAL.PICKUP_SEQUENCE_SPAN_CHUNKS,
+    );
+    this.tutorialStage = 'pickup-run';
+  }
+
+  private maybeShowTutorialPickupCue(): void {
+    if (this.tutorialPickupCueShown) return;
+    if (!Number.isFinite(this.tutorialPickupChunk)) return;
+
+    const cue = this.tutorialPickupCues[this.tutorialPickupCueIndex];
+    if (!cue) return;
+
+    const cueTriggerDistance =
+      this.chunkCenterDistance(this.tutorialPickupChunk) - CONFIG.TUTORIAL.PICKUP_CALLAHEAD_DISTANCE;
+    if (this.lastPlayerState.distanceTraveled < cueTriggerDistance) return;
+
+    this.tutorialPickupCueShown = true;
+    this.tutorialStage = 'prompt-pickup-cue';
+    this.tutorial.show(
+      {
+        title: cue.title,
+        body: cue.body,
+        hint: 'Collect it, or pass it to continue.',
+        actionLabel: 'Continue',
+        blocking: true,
+        zones: { left: true, center: true, right: true },
+      },
+      () => {
+        this.tutorial.hide();
+        this.input.clearOneShot();
+        this.tutorialStage = 'pickup-run';
+      },
+    );
+  }
+
+  private maybeAdvancePickupTraining(): void {
+    if (this.tutorialActivePickupType < 0) return;
+    const collected = this.lastPlayerState.collectedPickup === this.tutorialActivePickupType;
+    const pickupEndChunk = this.tutorialPickupChunk + Math.max(0, CONFIG.TUTORIAL.PICKUP_SEQUENCE_SPAN_CHUNKS - 1);
+    const passedPickupChunk = Number.isFinite(this.tutorialPickupChunk) &&
+      this.lastPlayerState.distanceTraveled >
+      this.chunkCenterDistance(pickupEndChunk) + CONFIG.CHUNK_LENGTH * 0.65;
+    if (!collected && !passedPickupChunk) return;
+
+    this.tutorialActivePickupType = -1;
+    this.tutorialPickupChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupCueShown = false;
+    this.chunks.clearTutorialPickupSequence();
+    this.tutorialPickupCueIndex++;
+    if (this.tutorialPickupCueIndex >= this.tutorialPickupCues.length) {
+      this.tutorialCompleteDelayTimer = CONFIG.TUTORIAL.COMPLETE_AFTER_LAST_PICKUP_SECONDS;
+      this.tutorialStage = 'post-pickup-finish-delay';
+      return;
+    }
+    this.spawnNextTutorialPickup();
+  }
+
+  private showTutorialCompletePrompt(): void {
+    this.tutorialStage = 'prompt-complete';
+    this.chunks.clearTutorialPickupSequence();
+
+    this.tutorial.show(
+      {
+        title: 'You Are Ready',
+        body: 'Tutorial complete. Start your real endless run.',
+        actionLabel: 'Start Run',
+        blocking: true,
+      },
+      () => this.finishTutorialIntoRun(),
+    );
+  }
+
+  private finishTutorialIntoRun(): void {
+    this.audio.playRestart();
+    this.tutorial.hide();
+    this.chunks.clearTutorialPickupSequence();
+    this.chunks.setTutorialMode(false);
+    this.reset();
+    this.settingsButtonEl.classList.remove('hidden');
+    this.settingsButtonEl.classList.add('ui-pending-entry');
+    this.playInGameTopUiEntrance();
+    this.phase = GamePhase.PLAYING;
+  }
+
+  private runTutorialSimulation(dt: number, input: InputFrame): boolean {
+    const previousState = this.lastPlayerState;
+    this.updatePickupTimers(dt);
+    const diff = this.applyPickupDifficulty(this.getTutorialDifficulty());
+    let diedThisFrame = false;
+
+    this.player.setShieldReady(false);
+    this.player.update(dt, input, diff, this.chunks);
+    this.player.advanceTransition(dt);
+
+    let state = this.player.state;
+    if (!state.isAlive) {
+      diedThisFrame = true;
+      this.player.recoverFromShield();
+      state = this.player.state;
+    }
+
+    if (state.collectedPickup >= 0) {
+      this.applyCollectedPickup(state.collectedPickup, state);
+    }
+    this.audio.setShieldLoopActive(this.shieldCharges > 0);
+    this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
+    this.playerVisual.setShieldState(this.shieldCharges > 0, state.obstacleGhostSeconds > 0);
+
+    this.playMovementSfx(previousState, state);
+    this.lastPlayerState = state;
+
+    this.chunks.update(state.z, diff, dt);
+    this.playerVisual.syncFromState(state);
+    this.camera.update(dt, state);
+    return diedThisFrame;
+  }
+
+  private getTutorialDifficulty(): DifficultyParams {
+    const speed = CONFIG.TUTORIAL.SPEED;
+    return {
+      speed,
+      lateralSpeed: speed * CONFIG.TUTORIAL.LATERAL_RATIO,
+      jumpStrength: CONFIG.TUTORIAL.JUMP_STRENGTH,
+      obstacleChance: 0,
+      gapChance: 0,
+      forcedShiftRate: 0,
+      level: 0,
+      elapsedSeconds: 0,
+      difficultyStep: 0,
+    };
+  }
+
+  private hasShiftedAwayFromTutorialOrigin(): boolean {
+    return (
+      this.lastPlayerState.surface !== this.tutorialShiftOrigin ||
+      this.lastPlayerState.targetSurface !== this.tutorialShiftOrigin
+    );
+  }
+
+  private chunkCenterDistance(chunkIndex: number): number {
+    const frontZ = (CONFIG.START_BACK_TILES / CONFIG.TILES_PER_CHUNK) * CONFIG.CHUNK_LENGTH;
+    const centerZ = frontZ - chunkIndex * CONFIG.CHUNK_LENGTH - CONFIG.CHUNK_LENGTH * 0.5;
+    return -centerZ;
+  }
+
+  private isTutorialFrozen(): boolean {
+    if (this.phase !== GamePhase.TUTORIAL) return false;
+    return this.tutorialStage !== 'move-burst' &&
+      this.tutorialStage !== 'await-surface-shift' &&
+      this.tutorialStage !== 'post-shift-delay' &&
+      this.tutorialStage !== 'obstacle-run' &&
+      this.tutorialStage !== 'pickup-run' &&
+      this.tutorialStage !== 'post-pickup-finish-delay';
   }
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
@@ -397,7 +959,22 @@ export class Game {
     this.deathFinalScore = 0;
     this.pausedBySettings = false;
     this.speedLineIntensity = 0;
+    this.tutorialStage = 'intro';
+    this.tutorialMoveStartDistance = 0;
+    this.tutorialShiftOrigin = Surface.FLOOR;
+    this.tutorialPostShiftDelay = 0;
+    this.tutorialSurfaceReminderTimer = 0;
+    this.tutorialObstacleStartChunk = Number.POSITIVE_INFINITY;
+    this.tutorialObstacleCueIndex = 0;
+    this.tutorialLastObstacleChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupCueIndex = 0;
+    this.tutorialActivePickupType = -1;
+    this.tutorialPickupChunk = Number.POSITIVE_INFINITY;
+    this.tutorialPickupCueShown = false;
+    this.tutorialCompleteDelayTimer = 0;
+    this.chunks.clearTutorialPickupSequence();
     this.camera.setDeathFallFocus(false);
+    this.tutorial.hide();
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.playerVisual.setShieldState(false, false);
     this.audio.stopPickupLoops();

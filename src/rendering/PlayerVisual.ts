@@ -115,13 +115,14 @@ export class PlayerVisual {
 
   private updateSecondaryMotion(dt: number, state: PlayerState, phase: GamePhase): void {
     const A = CONFIG.CHARACTER_ANIM;
+    const gameplayPhase = phase === GamePhase.PLAYING || phase === GamePhase.TUTORIAL;
     const safeDt = Math.max(dt, 1 / 240);
     const startedJump = this.wasGrounded && !state.isGrounded && state.jumpVelocity > 0.35;
 
     if (!this.wasGrounded && state.isGrounded) {
       this.landingPunch = 1;
       this.jumpFlipActive = false;
-      if (phase === GamePhase.PLAYING && state.isAlive) {
+      if (gameplayPhase && state.isAlive) {
         this.emitFootCloudBurst(state);
       }
     }
@@ -129,7 +130,7 @@ export class PlayerVisual {
     this.landingPunch = Math.max(0, this.landingPunch - dt * A.LAND_PUNCH_DECAY);
 
     if (startedJump) {
-      if (phase === GamePhase.PLAYING && state.isAlive) {
+      if (gameplayPhase && state.isAlive) {
         this.emitFootCloudBurst(state);
       }
       if (Math.random() < A.JUMP_FLIP_CHANCE) {
@@ -141,14 +142,14 @@ export class PlayerVisual {
     const lateralVelocity = (state.lateralOffset - this.prevLateralOffset) / safeDt;
     this.prevLateralOffset = state.lateralOffset;
 
-    const leanTarget = phase === GamePhase.PLAYING
+    const leanTarget = gameplayPhase
       ? THREE.MathUtils.clamp(lateralVelocity * A.LEAN_FACTOR, -A.LEAN_MAX, A.LEAN_MAX)
       : 0;
     const leanBlend = Math.min(A.LEAN_SMOOTH * dt, 0.35);
     this.currentLean += (leanTarget - this.currentLean) * leanBlend;
     this.modelAnchor.rotation.z = this.currentLean;
 
-    if (phase === GamePhase.PLAYING && !state.isGrounded && this.jumpFlipActive) {
+    if (gameplayPhase && !state.isGrounded && this.jumpFlipActive) {
       this.jumpFlipAngle += dt * A.JUMP_FLIP_SPEED * this.jumpFlipDirection;
     } else {
       this.jumpFlipAngle += (0 - this.jumpFlipAngle) * Math.min(A.JUMP_FLIP_RESET_LERP * dt, 1);
@@ -159,7 +160,7 @@ export class PlayerVisual {
       this.jumpFlipActive = false;
       this._targetScale.set(A.DEATH_SCALE_XZ, A.DEATH_SCALE_Y, A.DEATH_SCALE_XZ);
       this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y - A.DEATH_DROP;
-    } else if (phase !== GamePhase.PLAYING) {
+    } else if (!gameplayPhase) {
       this._targetScale.set(1, 1, 1);
       this.modelAnchor.position.y = CONFIG.PLAYER_MODEL_OFFSET_Y;
     } else if (state.isGrounded) {
@@ -205,7 +206,7 @@ export class PlayerVisual {
       }
     }
 
-    if (this.shieldGhostMode && phase === GamePhase.PLAYING) {
+    if (this.shieldGhostMode && (phase === GamePhase.PLAYING || phase === GamePhase.TUTORIAL)) {
       const blink = Math.sin(this.shieldFxPhase * 11) > -0.08;
       this.modelAnchor.visible = blink;
     } else {
@@ -315,13 +316,14 @@ export class PlayerVisual {
 
   private updateAnimState(state: PlayerState, phase: GamePhase): void {
     if (!this.mixer) return;
+    const gameplayPhase = phase === GamePhase.PLAYING || phase === GamePhase.TUTORIAL;
 
     if (!state.isAlive || phase === GamePhase.DEAD) {
       this.playDeath();
       return;
     }
 
-    if (phase !== GamePhase.PLAYING) {
+    if (!gameplayPhase) {
       this.playIdle();
       return;
     }

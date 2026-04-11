@@ -166,8 +166,13 @@
       }
 
       #main-menu.menu-leaving #main-menu-play,
+      #main-menu.menu-leaving #main-menu-tutorial,
       #main-menu.menu-leaving #main-menu-settings {
         animation: menu-cta-out 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+      }
+
+      #main-menu.menu-leaving #main-menu-tutorial {
+        animation-delay: 0.02s;
       }
 
       #main-menu.menu-leaving #main-menu-settings {
@@ -255,6 +260,31 @@
       #main-menu-settings:active {
         transform: translateY(2px) scale(0.997);
         box-shadow: 0 4px 0 #d2832a, 0 8px 12px rgba(0, 0, 0, 0.18);
+      }
+
+      #main-menu-tutorial {
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #bef7ff 0%, #67d2ee 100%);
+        color: #0d3f4a;
+        font-size: clamp(16px, 4.5vw, 20px);
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        padding: 11px 14px;
+        font-family: var(--font-ui);
+        cursor: pointer;
+        box-shadow: 0 6px 0 #2e9abb, 0 12px 18px rgba(0, 0, 0, 0.2);
+        transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+      }
+
+      #main-menu-tutorial:hover {
+        filter: brightness(1.05);
+      }
+
+      #main-menu-tutorial:active {
+        transform: translateY(2px) scale(0.997);
+        box-shadow: 0 4px 0 #2e9abb, 0 8px 12px rgba(0, 0, 0, 0.18);
       }
 
       #main-menu:not(.hidden) ~ #settings-button {
@@ -567,6 +597,130 @@
         box-shadow: 0 3px 0 rgba(20, 89, 28, 0.72), 0 7px 10px rgba(0, 0, 0, 0.17);
       }
 
+      #tutorial-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        pointer-events: none;
+      }
+
+      #tutorial-overlay.tutorial-blocking {
+        pointer-events: auto;
+      }
+
+      #tutorial-zones {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .tutorial-zone {
+        position: absolute;
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        width: calc(33.333% - 10px);
+        min-height: 92px;
+        border-radius: 14px;
+        border: 1px dashed rgba(176, 255, 150, 0.74);
+        background: linear-gradient(180deg, rgba(125, 238, 103, 0.22), rgba(30, 120, 54, 0.14));
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 3px;
+        color: #deffd0;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+        font-family: var(--font-ui);
+      }
+
+      .tutorial-zone strong {
+        font-size: clamp(15px, 3.8vw, 18px);
+        letter-spacing: 0.01em;
+      }
+
+      .tutorial-zone span {
+        font-size: clamp(12px, 3.2vw, 14px);
+        opacity: 0.94;
+      }
+
+      #tutorial-zone-left {
+        left: 6px;
+      }
+
+      #tutorial-zone-center {
+        left: 50%;
+        transform: translateX(-50%);
+      }
+
+      #tutorial-zone-right {
+        right: 6px;
+      }
+
+      #tutorial-card {
+        position: absolute;
+        top: calc(var(--ui-top-safe) + env(safe-area-inset-top, 0px) + 66px);
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(440px, calc(100% - 20px));
+        padding: 14px 16px;
+        border-radius: 16px;
+        border: 2px solid rgba(175, 255, 163, 0.72);
+        background: linear-gradient(180deg, rgba(12, 52, 22, 0.95), rgba(8, 33, 15, 0.92));
+        color: #eaffdf;
+        box-shadow: 0 10px 20px rgba(0, 0, 0, 0.34);
+        text-align: center;
+        pointer-events: auto;
+      }
+
+      #tutorial-title {
+        font-family: var(--font-display);
+        font-size: clamp(26px, 7vw, 34px);
+        line-height: 0.95;
+        letter-spacing: 0.02em;
+        color: #b8ff8c;
+        -webkit-text-stroke: 1.6px #195a1f;
+        paint-order: stroke fill;
+        text-shadow: 0 4px 0 rgba(13, 64, 20, 0.92);
+      }
+
+      #tutorial-body {
+        margin-top: 8px;
+        font-family: var(--font-ui);
+        font-size: clamp(15px, 4vw, 18px);
+        font-weight: 700;
+        line-height: 1.24;
+        color: #e8ffe0;
+      }
+
+      #tutorial-hint {
+        margin-top: 6px;
+        font-family: var(--font-ui);
+        font-size: clamp(12px, 3.3vw, 14px);
+        font-weight: 700;
+        color: #c8f7d0;
+        opacity: 0.9;
+      }
+
+      #tutorial-continue {
+        margin-top: 10px;
+        width: 100%;
+        border: 0;
+        border-radius: 11px;
+        background: linear-gradient(180deg, #71f05d 0%, #31bb37 100%);
+        color: #103612;
+        font-family: var(--font-ui);
+        font-size: clamp(15px, 4vw, 18px);
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        padding: 9px 12px;
+        box-shadow: 0 5px 0 #248a2b, 0 10px 14px rgba(0, 0, 0, 0.24);
+        cursor: pointer;
+      }
+
+      #tutorial-continue:active {
+        transform: translateY(2px);
+        box-shadow: 0 3px 0 #248a2b, 0 7px 10px rgba(0, 0, 0, 0.2);
+      }
+
       .hidden {
         display: none;
       }
@@ -588,6 +742,15 @@
           bottom: calc(120px + env(safe-area-inset-bottom, 0px));
           gap: 18px;
         }
+
+        .tutorial-zone {
+          min-height: 80px;
+        }
+
+        #tutorial-card {
+          top: calc(var(--ui-top-safe) + env(safe-area-inset-top, 0px) + 52px);
+          padding: 12px 13px;
+        }
       }
     </style>
   </head>
@@ -599,6 +762,7 @@
       <p id="main-menu-subtitle">Arcade endless tunnel run</p>
       <div id="main-menu-cta">
         <button id="main-menu-play" type="button">Play Run</button>
+        <button id="main-menu-tutorial" type="button">Tutorial</button>
         <button id="main-menu-settings" type="button">Settings</button>
       </div>
     </section>
@@ -608,6 +772,28 @@
     <div id="hud">
       <div id="hud-score">Score: 0</div>
     </div>
+    <section id="tutorial-overlay" class="hidden">
+      <div id="tutorial-zones">
+        <div id="tutorial-zone-left" class="tutorial-zone hidden">
+          <strong>Left Side</strong>
+          <span>Hold to move left</span>
+        </div>
+        <div id="tutorial-zone-center" class="tutorial-zone hidden">
+          <strong>Center</strong>
+          <span>Tap to jump</span>
+        </div>
+        <div id="tutorial-zone-right" class="tutorial-zone hidden">
+          <strong>Right Side</strong>
+          <span>Hold to move right</span>
+        </div>
+      </div>
+      <div id="tutorial-card">
+        <h3 id="tutorial-title">Tutorial</h3>
+        <p id="tutorial-body"></p>
+        <p id="tutorial-hint" class="hidden"></p>
+        <button id="tutorial-continue" class="hidden" type="button">Continue</button>
+      </div>
+    </section>
     <div id="overlay" class="hidden">
       <h2 id="overlay-title">Run Over</h2>
       <p id="overlay-score">Distance: 0m</p>
