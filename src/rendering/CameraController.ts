@@ -57,6 +57,7 @@ export class CameraController {
     this.rigLookAhead += (this.rigTargetLookAhead - this.rigLookAhead) * rigBlend;
     const deathBlend = Math.min(CONFIG.CAMERA_DEATH_FOCUS_LERP * dt, 1);
     this.deathFocus += (this.deathFocusTarget - this.deathFocus) * deathBlend;
+    const keepInsideTunnel = state.isAlive && this.deathFocusTarget < 0.001;
 
     this._playerPos.set(state.x, state.y, state.z);
 
@@ -80,6 +81,9 @@ export class CameraController {
       this._targetPos.x += this._currentUp.x * CONFIG.CAMERA_DEATH_EXTRA_ABOVE * this.deathFocus;
       this._targetPos.y += this._currentUp.y * CONFIG.CAMERA_DEATH_EXTRA_ABOVE * this.deathFocus;
     }
+    if (keepInsideTunnel) {
+      this.constrainPositionInsideTunnel(this._targetPos);
+    }
 
     // Damped follow with movement cap to avoid hard snaps.
     const posLerp = Math.min(CONFIG.CAMERA_LERP_POS * dt, 1);
@@ -90,6 +94,9 @@ export class CameraController {
       this._posStep.multiplyScalar(maxStep / stepLen);
     }
     this.camera.position.add(this._posStep);
+    if (keepInsideTunnel) {
+      this.constrainPositionInsideTunnel(this.camera.position);
+    }
 
     const lookAhead = this.rigLookAhead + (state.isGrounded ? 0 : CONFIG.CAMERA_AIR_LOOK_AHEAD_BONUS);
     const deathLookAhead =
@@ -126,5 +133,14 @@ export class CameraController {
     this.rigBehind = this.rigTargetBehind;
     this.rigLookAhead = this.rigTargetLookAhead;
     this.deathFocus = this.deathFocusTarget;
+    if (state.isAlive && this.deathFocusTarget < 0.001) {
+      this.constrainPositionInsideTunnel(this.camera.position);
+    }
+  }
+
+  private constrainPositionInsideTunnel(position: THREE.Vector3): void {
+    const limit = Math.max(0.1, CONFIG.TUNNEL_HALF_WIDTH - CONFIG.CAMERA_TUNNEL_MARGIN_PLAY);
+    position.x = THREE.MathUtils.clamp(position.x, -limit, limit);
+    position.y = THREE.MathUtils.clamp(position.y, -limit, limit);
   }
 }
