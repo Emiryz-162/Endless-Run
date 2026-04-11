@@ -105,4 +105,4 @@ export interface InputFrame {
   restart:      boolean;   // R key
 }
 
-export type PlayerCharacterId = 'rabbit' | 'raccoon';
+export type PlayerCharacterId = 'rabbit' | 'raccoon' | 'dog';

@@ -8,7 +8,7 @@ import { RocketPickupEffectSystem } from './RocketPickupEffectSystem';
 
 type AnimState = 'none' | 'run' | 'air' | 'death' | 'idle';
 
-type MenuAnimationMode = 'idle' | 'static';
+type MenuAnimationMode = 'idle' | 'soft-run';
 
 interface CharacterAssetDefinition {
   modelUrls: readonly string[];
@@ -25,9 +25,20 @@ const CHARACTER_ASSETS: Record<PlayerCharacterId, CharacterAssetDefinition> = {
       '/assets/models/low-poly_racoon_run_animation.glb',
       '/assets/models/low_poly_racoon_run_animation.glb',
     ],
-    menuAnimation: 'static',
+    menuAnimation: 'soft-run',
+  },
+  dog: {
+    modelUrls: [
+      '/assets/models/stylized_dog_low_poly.glb',
+      '/assets/models/low_poly_dog.glb',
+      '/assets/models/dog_low_poly.glb',
+      '/assets/models/dog.glb',
+    ],
+    menuAnimation: 'idle',
   },
 };
+
+const MENU_SOFT_RUN_TIME_SCALE = 0.2;
 
 export class PlayerVisual {
   private readonly root = new THREE.Group();
@@ -389,8 +400,8 @@ export class PlayerVisual {
     });
   }
 
-  private hasStaticMenuPose(): boolean {
-    return CHARACTER_ASSETS[this.activeCharacter].menuAnimation === 'static';
+  private getMenuAnimationMode(): MenuAnimationMode {
+    return CHARACTER_ASSETS[this.activeCharacter].menuAnimation;
   }
 
   private findClip(clips: THREE.AnimationClip[], keys: string[]): THREE.AnimationClip | null {
@@ -414,8 +425,8 @@ export class PlayerVisual {
     }
 
     if (!gameplayPhase) {
-      if (this.hasStaticMenuPose()) {
-        this.playStaticPose();
+      if (this.getMenuAnimationMode() === 'soft-run') {
+        this.playMenuSoftRun();
         return;
       }
       this.playIdle();
@@ -438,6 +449,7 @@ export class PlayerVisual {
 
     if (this.animState === 'air') {
       this.runAction.paused = false;
+      this.runAction.setEffectiveTimeScale(1);
       this.animState = 'run';
       return;
     }
@@ -447,6 +459,7 @@ export class PlayerVisual {
     this.fadeOutOthers(this.runAction);
     this.runAction.reset();
     this.runAction.paused = false;
+    this.runAction.setEffectiveTimeScale(1);
     this.runAction.fadeIn(0.1).play();
     this.animState = 'run';
   }
@@ -458,6 +471,7 @@ export class PlayerVisual {
       this.fadeOutOthers(this.runAction);
       this.runAction.reset();
       this.runAction.paused = false;
+      this.runAction.setEffectiveTimeScale(1);
       this.runAction.fadeIn(0.08).play();
     }
 
@@ -500,21 +514,22 @@ export class PlayerVisual {
     this.animState = 'idle';
   }
 
-  private playStaticPose(): void {
-    if (this.idleAction) this.idleAction.paused = true;
-    if (this.deathAction) this.deathAction.paused = true;
-
-    if (this.runAction) {
-      if (this.animState !== 'idle') {
-        this.fadeOutOthers(this.runAction);
-        this.runAction.reset();
-        this.runAction.paused = false;
-        this.runAction.fadeIn(0.08).play();
-      }
-      this.runAction.paused = true;
+  private playMenuSoftRun(): void {
+    if (!this.runAction) {
+      this.playIdle();
+      return;
     }
 
-    this.animState = 'idle';
+    if (this.animState !== 'run') {
+      this.fadeOutOthers(this.runAction);
+      this.runAction.reset();
+      this.runAction.paused = false;
+      this.runAction.fadeIn(0.1).play();
+    }
+
+    this.runAction.paused = false;
+    this.runAction.setEffectiveTimeScale(MENU_SOFT_RUN_TIME_SCALE);
+    this.animState = 'run';
   }
 
   private fadeOutOthers(active: THREE.AnimationAction): void {

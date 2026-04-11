@@ -148,21 +148,28 @@
 
       .main-menu-char-arrow {
         position: absolute;
-        top: 56%;
+        top: 52%;
         width: clamp(54px, 9vw, 72px);
         height: clamp(54px, 9vw, 72px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
         border: 0;
         border-radius: 999px;
-        font-family: var(--font-display);
-        font-size: clamp(28px, 4.8vw, 36px);
-        line-height: 1;
-        color: #134818;
         background: linear-gradient(180deg, #b7ff8f 0%, #74df61 100%);
         box-shadow: 0 6px 0 rgba(23, 92, 33, 0.75), 0 12px 20px rgba(0, 0, 0, 0.24);
         cursor: pointer;
         pointer-events: auto;
         transform: translateY(-50%);
         transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+      }
+
+      .main-menu-char-arrow img {
+        width: clamp(26px, 4vw, 34px);
+        height: auto;
+        pointer-events: none;
+        filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.2));
       }
 
       .main-menu-char-arrow:hover {
@@ -182,9 +189,14 @@
         right: clamp(16px, 7vw, 88px);
       }
 
+      #main-menu-char-next img {
+        transform: rotate(180deg);
+      }
+
       #main-menu-char-name {
+        display: none;
         position: absolute;
-        top: calc(56% + 56px);
+        top: calc(52% + 56px);
         left: 50%;
         transform: translateX(-50%);
         min-width: 132px;
@@ -210,7 +222,7 @@
       #main-menu-cta {
         position: absolute;
         left: 50%;
-        bottom: calc(170px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(98px + env(safe-area-inset-bottom, 0px));
         transform: translateX(-50%);
         width: min(380px, calc(100% - 24px));
         display: grid;
@@ -806,15 +818,18 @@
 
         #main-menu-cta {
           width: min(320px, calc(100% - 24px));
-          bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+          bottom: calc(62px + env(safe-area-inset-bottom, 0px));
           gap: 18px;
         }
 
         .main-menu-char-arrow {
-          top: 54%;
+          top: 50%;
           width: 52px;
           height: 52px;
-          font-size: 30px;
+        }
+
+        .main-menu-char-arrow img {
+          width: 24px;
         }
 
         #main-menu-char-prev {
@@ -826,7 +841,7 @@
         }
 
         #main-menu-char-name {
-          top: calc(54% + 50px);
+          top: calc(50% + 50px);
           font-size: 14px;
           min-width: 118px;
         }
@@ -849,8 +864,8 @@
       <div id="main-menu-logo">Run 3 Endless</div>
       <p id="main-menu-subtitle">Arcade endless tunnel run</p>
       <div id="main-menu-character-controls">
-        <button id="main-menu-char-prev" class="main-menu-char-arrow" type="button" aria-label="Previous character">&#8249;</button>
-        <button id="main-menu-char-next" class="main-menu-char-arrow" type="button" aria-label="Next character">&#8250;</button>
+        <button id="main-menu-char-prev" class="main-menu-char-arrow" type="button" aria-label="Previous character"><img src="/assets/icons/arrow.svg" alt="" aria-hidden="true" /></button>
+        <button id="main-menu-char-next" class="main-menu-char-arrow" type="button" aria-label="Next character"><img src="/assets/icons/arrow.svg" alt="" aria-hidden="true" /></button>
         <div id="main-menu-char-name">Rabbit</div>
       </div>
       <div id="main-menu-cta">
