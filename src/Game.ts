@@ -15,12 +15,13 @@ import { CONFIG } from './config';
 import { AudioManager } from './audio/AudioManager';
 import { GameSettings } from './settings/GameSettings';
 import { SettingsModal } from './ui/SettingsModal';
+import { MainMenu } from './ui/MainMenu';
 
 // Top-level orchestrator. Owns all systems, drives the state machine.
 // Nothing outside this class wires systems together.
 
 export class Game {
-  private phase: GamePhase = GamePhase.PLAYING;
+  private phase: GamePhase = GamePhase.MENU;
 
   private readonly loop:       GameLoop;
   private readonly renderer:   Renderer;
@@ -31,6 +32,7 @@ export class Game {
   private readonly player:     PlayerController;
   private readonly playerVisual: PlayerVisual;
   private readonly hud:        HUD;
+  private readonly menu:       MainMenu;
   private readonly settings:   GameSettings;
   private readonly audio:      AudioManager;
   private readonly perf: PerfSampler;
@@ -52,6 +54,7 @@ export class Game {
     this.input      = new InputManager();
     this.difficulty = new DifficultyManager();
     this.hud        = new HUD();
+    this.menu       = new MainMenu(() => this.startRunFromMenu());
     this.settings   = new GameSettings();
     new SettingsModal(this.settings);
     this.audio      = new AudioManager(this.settings);
@@ -67,8 +70,7 @@ export class Game {
 
     // Snap camera before first frame
     this.camera.snap(this.player.state);
-
-    // Start immediately in PLAYING (no menu for prototype)
+    this.enterMenu();
     this.loop.start((dt) => this.tick(dt));
   }
 
@@ -76,6 +78,10 @@ export class Game {
     const input = this.input.poll();
 
     switch (this.phase) {
+      case GamePhase.MENU:
+        this.tickMenu(dt, input);
+        break;
+
       case GamePhase.PLAYING:
         this.tickPlaying(dt, input);
         break;
@@ -108,6 +114,31 @@ export class Game {
       this.chunks.activeChunkCount,
     );
     this.hud.updatePerf(perfSnapshot);
+  }
+
+  private tickMenu(dt: number, input: ReturnType<InputManager['poll']>): void {
+    this.playerVisual.syncFromState(this.lastPlayerState);
+    this.camera.update(dt, this.lastPlayerState);
+
+    if (input.jump || input.restart) {
+      this.startRunFromMenu();
+    }
+  }
+
+  private enterMenu(): void {
+    this.phase = GamePhase.MENU;
+    this.hud.hideOverlay();
+    this.hud.setVisible(false);
+    this.menu.show();
+  }
+
+  private startRunFromMenu(): void {
+    this.settings.triggerHaptic('light');
+    this.audio.playRestart();
+    this.reset();
+    this.hud.setVisible(true);
+    this.menu.hide();
+    this.phase = GamePhase.PLAYING;
   }
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
@@ -317,6 +348,7 @@ export class Game {
     const startedSurfaceShift = current.surfaceT + 0.0001 < previous.surfaceT;
     if (startedSurfaceShift) {
       this.settings.triggerHaptic('medium');
+      this.audio.playSurfaceShift();
     }
   }
 }

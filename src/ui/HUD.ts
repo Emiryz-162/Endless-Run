@@ -13,6 +13,7 @@ export interface HudEffectsState {
 // In future: replace with polished UI. For now: readable debug info.
 
 export class HUD {
+  private readonly root: HTMLElement;
   private readonly scoreEl: HTMLElement;
   private readonly speedEl: HTMLElement;
   private readonly surfaceEl: HTMLElement;
@@ -25,6 +26,7 @@ export class HUD {
   private readonly overlayTitle: HTMLElement;
 
   constructor() {
+    this.root = document.getElementById('hud')!;
     this.scoreEl = document.getElementById('hud-score')!;
     this.speedEl = document.getElementById('hud-speed')!;
     this.surfaceEl = document.getElementById('hud-surface')!;
@@ -71,6 +73,14 @@ export class HUD {
     this.frameMsEl.textContent = 'Frame: 0.00 ms';
     this.drawCallsEl.textContent = 'Draw Calls: 0';
     this.chunksEl.textContent = 'Active Chunks: 0';
+  }
+
+  setVisible(visible: boolean): void {
+    if (visible) {
+      this.root.classList.remove('hidden');
+      return;
+    }
+    this.root.classList.add('hidden');
   }
 
   private formatEffects(effects: HudEffectsState): string {
