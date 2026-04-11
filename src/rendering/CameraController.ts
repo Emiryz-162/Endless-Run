@@ -14,6 +14,8 @@ export class CameraController {
   private rigTargetBehind: number = CONFIG.CAMERA_BEHIND;
   private rigTargetAbove: number = CONFIG.CAMERA_ABOVE;
   private rigTargetLookAhead: number = CONFIG.CAMERA_LOOK_AHEAD;
+  private deathFocus = 0;
+  private deathFocusTarget = 0;
 
   // Reusable vectors.
   private readonly _targetPos = new THREE.Vector3();
@@ -44,11 +46,17 @@ export class CameraController {
     this.rigTargetLookAhead = CONFIG.CAMERA_LOOK_AHEAD;
   }
 
+  setDeathFallFocus(enabled: boolean): void {
+    this.deathFocusTarget = enabled ? 1 : 0;
+  }
+
   update(dt: number, state: PlayerState): void {
     const rigBlend = Math.min(CONFIG.CAMERA_RIG_LERP * dt, 1);
     this.rigBehind += (this.rigTargetBehind - this.rigBehind) * rigBlend;
     this.rigAbove += (this.rigTargetAbove - this.rigAbove) * rigBlend;
     this.rigLookAhead += (this.rigTargetLookAhead - this.rigLookAhead) * rigBlend;
+    const deathBlend = Math.min(CONFIG.CAMERA_DEATH_FOCUS_LERP * dt, 1);
+    this.deathFocus += (this.deathFocusTarget - this.deathFocus) * deathBlend;
 
     this._playerPos.set(state.x, state.y, state.z);
 
@@ -68,6 +76,10 @@ export class CameraController {
       this._playerPos.y + this._currentUp.y * this.rigAbove,
       this._playerPos.z + this.rigBehind,
     );
+    if (this.deathFocus > 0.0001) {
+      this._targetPos.x += this._currentUp.x * CONFIG.CAMERA_DEATH_EXTRA_ABOVE * this.deathFocus;
+      this._targetPos.y += this._currentUp.y * CONFIG.CAMERA_DEATH_EXTRA_ABOVE * this.deathFocus;
+    }
 
     // Damped follow with movement cap to avoid hard snaps.
     const posLerp = Math.min(CONFIG.CAMERA_LERP_POS * dt, 1);
@@ -80,7 +92,13 @@ export class CameraController {
     this.camera.position.add(this._posStep);
 
     const lookAhead = this.rigLookAhead + (state.isGrounded ? 0 : CONFIG.CAMERA_AIR_LOOK_AHEAD_BONUS);
-    this._lookAt.set(this._playerPos.x, this._playerPos.y, this._playerPos.z - lookAhead);
+    const deathLookAhead =
+      lookAhead * (1 - this.deathFocus * (1 - CONFIG.CAMERA_DEATH_LOOK_AHEAD_SCALE));
+    const verticalGap = Math.max(0, this.camera.position.y - this._playerPos.y);
+    const deathLookDown = (
+      CONFIG.CAMERA_DEATH_WORLD_LOOK_DOWN + verticalGap * CONFIG.CAMERA_DEATH_PITCH_FACTOR
+    ) * this.deathFocus;
+    this._lookAt.set(this._playerPos.x, this._playerPos.y - deathLookDown, this._playerPos.z - deathLookAhead);
 
     const lookBlend = Math.min(CONFIG.CAMERA_LERP_LOOK * dt, 1);
     this._smoothedLookAt.lerp(this._lookAt, lookBlend);
@@ -107,5 +125,6 @@ export class CameraController {
     this.rigAbove = this.rigTargetAbove;
     this.rigBehind = this.rigTargetBehind;
     this.rigLookAhead = this.rigTargetLookAhead;
+    this.deathFocus = this.deathFocusTarget;
   }
 }

@@ -43,7 +43,9 @@ export class Game {
   private deathFallDirX = 0;
   private deathFallDirY = -1;
   private deathSpeedSnapshot = 0;
-  private deathShouldFall = true;
+  private deathShouldFall = false;
+  private deathUiShown = false;
+  private deathFinalScore = 0;
   private shieldCharges = 0;
   private slowTimeTimer = 0;
   private miniDashTimer = 0;
@@ -112,9 +114,7 @@ export class Game {
         break;
 
       case GamePhase.DEAD:
-        if (input.restart || input.jump) {
-          this.restartFromGameOver();
-        }
+        this.tickDead(dt, input);
         break;
 
       case GamePhase.RESTART:
@@ -147,6 +147,7 @@ export class Game {
   private enterMenu(): void {
     this.phase = GamePhase.MENU;
     this.camera.setMenuRig(true);
+    this.camera.setDeathFallFocus(false);
     this.camera.snap(this.lastPlayerState);
     this.hud.hideOverlay();
     this.hud.setVisible(false);
@@ -236,7 +237,10 @@ export class Game {
     this.deathSequenceTimer = 0;
     this.deathFallVelocity = 0;
     this.deathSpeedSnapshot = speed;
-    this.deathShouldFall = state.deathCause !== DeathCause.OBSTACLE;
+    this.deathShouldFall = state.deathCause === DeathCause.FALL;
+    this.deathUiShown = false;
+    this.deathFinalScore = Math.floor(state.distanceTraveled);
+    this.camera.setDeathFallFocus(this.deathShouldFall);
 
     const inward = SurfaceSystem.inwardNormal(state.surface);
     this.deathFallDirX = -inward.x;
@@ -248,32 +252,70 @@ export class Game {
   private tickDying(dt: number): void {
     this.deathSequenceTimer += dt;
 
-    if (this.deathSequenceTimer < CONFIG.DEATH_SEQUENCE_DURATION_SECONDS) {
-      if (this.deathShouldFall) {
-        this.deathFallVelocity = Math.min(
-          CONFIG.DEATH_FALL_MAX_SPEED,
-          this.deathFallVelocity + CONFIG.DEATH_FALL_ACCEL * dt,
-        );
+    if (this.deathShouldFall) {
+      this.advanceDeathFall(dt);
 
-        this.lastPlayerState = {
-          ...this.lastPlayerState,
-          x: this.lastPlayerState.x + this.deathFallDirX * this.deathFallVelocity * dt,
-          y: this.lastPlayerState.y + this.deathFallDirY * this.deathFallVelocity * dt,
-        };
+      const shouldFollowCamera = this.deathSequenceTimer < CONFIG.DEATH_CAMERA_FOLLOW_SECONDS;
+      if (shouldFollowCamera) {
+        this.camera.update(dt, this.lastPlayerState);
       }
 
+      if (!this.deathUiShown && this.deathSequenceTimer >= CONFIG.FALL_GAME_OVER_SHOW_DELAY_SECONDS) {
+        this.showGameOverUi();
+      }
+
+      this.playerVisual.syncFromState(this.lastPlayerState);
+      this.hud.update(this.lastPlayerState, this.deathSpeedSnapshot, this.buildHudEffectsState());
+
+      if (this.deathSequenceTimer >= CONFIG.DEATH_CAMERA_FOLLOW_SECONDS) {
+        if (!this.deathUiShown) this.showGameOverUi();
+        this.phase = GamePhase.DEAD;
+      }
+      return;
+    }
+
+    if (this.deathSequenceTimer < CONFIG.DEATH_SEQUENCE_DURATION_SECONDS) {
       this.playerVisual.syncFromState(this.lastPlayerState);
       this.camera.update(dt, this.lastPlayerState);
       this.hud.update(this.lastPlayerState, this.deathSpeedSnapshot, this.buildHudEffectsState());
       return;
     }
 
+    this.showGameOverUi();
     this.phase = GamePhase.DEAD;
+  }
+
+  private tickDead(dt: number, input: ReturnType<InputManager['poll']>): void {
+    if (this.deathShouldFall) {
+      this.advanceDeathFall(dt);
+      this.playerVisual.syncFromState(this.lastPlayerState);
+    }
+
+    if (input.restart || input.jump) {
+      this.restartFromGameOver();
+    }
+  }
+
+  private advanceDeathFall(dt: number): void {
+    this.deathFallVelocity = Math.min(
+      CONFIG.DEATH_FALL_MAX_SPEED,
+      this.deathFallVelocity + CONFIG.DEATH_FALL_ACCEL * dt,
+    );
+
+    this.lastPlayerState = {
+      ...this.lastPlayerState,
+      x: this.lastPlayerState.x + this.deathFallDirX * this.deathFallVelocity * dt,
+      y: this.lastPlayerState.y + this.deathFallDirY * this.deathFallVelocity * dt,
+    };
+  }
+
+  private showGameOverUi(): void {
+    if (this.deathUiShown) return;
     this.settings.triggerHaptic('error');
     this.audio.playGameOver();
-    const finalScore = Math.floor(this.lastPlayerState.distanceTraveled);
-    this.submitFinalScore(finalScore);
-    this.hud.showGameOver(finalScore);
+    this.submitFinalScore(this.deathFinalScore);
+    this.hud.showGameOver(this.deathFinalScore);
+    this.deathUiShown = true;
   }
 
   private reset(): void {
@@ -288,7 +330,10 @@ export class Game {
     this.deathFallDirX = 0;
     this.deathFallDirY = -1;
     this.deathSpeedSnapshot = 0;
-    this.deathShouldFall = true;
+    this.deathShouldFall = false;
+    this.deathUiShown = false;
+    this.deathFinalScore = 0;
+    this.camera.setDeathFallFocus(false);
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.playerVisual.setShieldState(false, false);
     this.audio.stopPickupLoops();
