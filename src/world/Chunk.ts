@@ -89,6 +89,8 @@ export interface ChunkSharedAssets {
   treeFallbackMat: THREE.MeshLambertMaterial;
   revealMarkerGeo: THREE.RingGeometry;
   revealMarkerMat: THREE.MeshBasicMaterial;
+  revealAuraGeo: THREE.SphereGeometry;
+  revealAuraMat: THREE.MeshBasicMaterial;
   pickupGeos: [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
   pickupMats: [THREE.MeshLambertMaterial, THREE.MeshLambertMaterial, THREE.MeshLambertMaterial, THREE.MeshLambertMaterial];
   thornFallbackGeo: THREE.IcosahedronGeometry;
@@ -131,16 +133,19 @@ interface ObstacleSlot {
   mushroomFallback: THREE.Mesh;
   mushroomModel: THREE.Object3D | null;
   mushroomRevealMarker: THREE.Mesh;
+  mushroomRevealAura: THREE.Mesh;
   treeRoot: THREE.Group;
   treeFallback: THREE.Mesh;
   treeModel: THREE.Object3D | null;
   treeRevealMarker: THREE.Mesh;
+  treeRevealAura: THREE.Mesh;
 
   thornRoot: THREE.Group;
   thornBallRoot: THREE.Group;
   thornFallback: THREE.Mesh;
   thornModel: THREE.Object3D | null;
   thornRevealMarker: THREE.Mesh;
+  thornRevealAura: THREE.Mesh;
   railLeftPost: THREE.Mesh;
   railRightPost: THREE.Mesh;
   railLine: THREE.Mesh;
@@ -368,12 +373,35 @@ export class Chunk {
   updateObstacles(elapsedTime: number): void {
     if (!this.isActive) return;
 
+    this.updateRevealPulse(elapsedTime);
+
     for (const slot of this.obstacleSlots) {
       if (slot.type !== ObstacleType.THORN_BALL_RAIL) continue;
       this.updateThornMotion(slot, elapsedTime);
     }
 
     this.updatePickupBobbing(elapsedTime);
+  }
+
+  private updateRevealPulse(elapsedTime: number): void {
+    const pulseA = 0.5 + Math.sin(elapsedTime * CONFIG.PICKUPS.REVEAL_PULSE_SPEED) * 0.5;
+    const pulseB = 0.5 + Math.sin(elapsedTime * CONFIG.PICKUPS.REVEAL_AURA_PULSE_SPEED + 0.7) * 0.5;
+
+    // Sweep between warm tones (red -> orange -> yellow) to make reveal obvious at a glance.
+    const hue = THREE.MathUtils.lerp(0.02, 0.14, pulseA);
+    this.assets.revealMarkerMat.color.setHSL(hue, 1, 0.56);
+    this.assets.revealAuraMat.color.setHSL(Math.max(0, hue - 0.02), 1, 0.52);
+
+    this.assets.revealMarkerMat.opacity = THREE.MathUtils.lerp(
+      CONFIG.PICKUPS.REVEAL_RING_OPACITY_MIN,
+      CONFIG.PICKUPS.REVEAL_RING_OPACITY_MAX,
+      pulseA,
+    );
+    this.assets.revealAuraMat.opacity = THREE.MathUtils.lerp(
+      CONFIG.PICKUPS.REVEAL_AURA_OPACITY_MIN,
+      CONFIG.PICKUPS.REVEAL_AURA_OPACITY_MAX,
+      pulseB,
+    );
   }
 
   setObstacleRevealEnabled(enabled: boolean): void {
@@ -711,6 +739,9 @@ export class Chunk {
     mushroomRevealMarker.rotation.x = Math.PI * 0.5;
     mushroomRevealMarker.visible = false;
     mushroomRoot.add(mushroomRevealMarker);
+    const mushroomRevealAura = new THREE.Mesh(this.assets.revealAuraGeo, this.assets.revealAuraMat);
+    mushroomRevealAura.visible = false;
+    mushroomRoot.add(mushroomRevealAura);
 
     const treeRoot = new THREE.Group();
     const treeFallback = new THREE.Mesh(this.assets.treeFallbackGeo, this.assets.treeFallbackMat);
@@ -720,6 +751,9 @@ export class Chunk {
     treeRevealMarker.rotation.x = Math.PI * 0.5;
     treeRevealMarker.visible = false;
     treeRoot.add(treeRevealMarker);
+    const treeRevealAura = new THREE.Mesh(this.assets.revealAuraGeo, this.assets.revealAuraMat);
+    treeRevealAura.visible = false;
+    treeRoot.add(treeRevealAura);
 
     const thornRoot = new THREE.Group();
     const thornBallRoot = new THREE.Group();
@@ -730,6 +764,9 @@ export class Chunk {
     thornRevealMarker.rotation.x = Math.PI * 0.5;
     thornRevealMarker.visible = false;
     thornBallRoot.add(thornRevealMarker);
+    const thornRevealAura = new THREE.Mesh(this.assets.revealAuraGeo, this.assets.revealAuraMat);
+    thornRevealAura.visible = false;
+    thornBallRoot.add(thornRevealAura);
 
     const railLeftPost = new THREE.Mesh(this.assets.railPostGeo, this.assets.railPostMat);
     const railRightPost = new THREE.Mesh(this.assets.railPostGeo, this.assets.railPostMat);
@@ -746,15 +783,18 @@ export class Chunk {
       mushroomFallback,
       mushroomModel: null,
       mushroomRevealMarker,
+      mushroomRevealAura,
       treeRoot,
       treeFallback,
       treeModel: null,
       treeRevealMarker,
+      treeRevealAura,
       thornRoot,
       thornBallRoot,
       thornFallback,
       thornModel: null,
       thornRevealMarker,
+      thornRevealAura,
       railLeftPost,
       railRightPost,
       railLine,
@@ -784,8 +824,11 @@ export class Chunk {
     slot.treeRoot.visible = false;
     slot.thornRoot.visible = false;
     slot.mushroomRevealMarker.visible = false;
+    slot.mushroomRevealAura.visible = false;
     slot.treeRevealMarker.visible = false;
+    slot.treeRevealAura.visible = false;
     slot.thornRevealMarker.visible = false;
+    slot.thornRevealAura.visible = false;
   }
 
   private activateObstacleSlot(
@@ -838,6 +881,8 @@ export class Chunk {
     slot.mushroomScaleMul = minScale + (maxScale - minScale) * scaleRnd;
     slot.mushroomRoot.scale.setScalar(slot.mushroomScaleMul);
     slot.mushroomRevealMarker.position.set(0, CONFIG.MUSHROOM_MODEL_HEIGHT * 0.72, 0);
+    slot.mushroomRevealAura.position.set(0, CONFIG.MUSHROOM_MODEL_HEIGHT * 0.48, 0);
+    slot.mushroomRevealAura.scale.set(0.7, 0.95, 0.7);
     this.refreshMushroomHitMetrics(slot);
   }
 
@@ -848,6 +893,8 @@ export class Chunk {
     slot.treeScaleMul = minScale + (maxScale - minScale) * scaleRnd;
     slot.treeRoot.scale.setScalar(slot.treeScaleMul);
     slot.treeRevealMarker.position.set(0, CONFIG.TREE_MODEL_HEIGHT * 0.58, 0);
+    slot.treeRevealAura.position.set(0, CONFIG.TREE_MODEL_HEIGHT * 0.52, 0);
+    slot.treeRevealAura.scale.set(0.95, 1.3, 0.95);
     this.refreshTreeHitMetrics(slot);
   }
 
@@ -887,8 +934,11 @@ export class Chunk {
   private syncRevealMarkers(slot: ObstacleSlot): void {
     const show = this.obstacleRevealEnabled && slot.root.visible;
     slot.mushroomRevealMarker.visible = show && slot.type === ObstacleType.MUSHROOM;
+    slot.mushroomRevealAura.visible = show && slot.type === ObstacleType.MUSHROOM;
     slot.treeRevealMarker.visible = show && slot.type === ObstacleType.TREE;
+    slot.treeRevealAura.visible = show && slot.type === ObstacleType.TREE;
     slot.thornRevealMarker.visible = show && slot.type === ObstacleType.THORN_BALL_RAIL;
+    slot.thornRevealAura.visible = show && slot.type === ObstacleType.THORN_BALL_RAIL;
   }
 
   private configureThornMotion(slot: ObstacleSlot, obstacleSlotIdx: number): void {
@@ -941,6 +991,8 @@ export class Chunk {
       SLAB + CONFIG.THORN_BALL_HEIGHT,
     );
     slot.thornRevealMarker.position.set(0, CONFIG.THORN_MODEL_RADIUS * 1.9, 0);
+    slot.thornRevealAura.position.set(0, CONFIG.THORN_MODEL_RADIUS * 0.95, 0);
+    slot.thornRevealAura.scale.set(0.82, 0.82, 0.82);
   }
 
   private placeTile(surface: Surface, lateral: number, localZ: number): void {
@@ -1537,6 +1589,15 @@ export class Chunk {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
+    const revealAuraGeo = new THREE.SphereGeometry(1, 14, 10);
+    const revealAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xff7a1a,
+      transparent: true,
+      opacity: 0.26,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      wireframe: true,
+    });
 
     const pickupTargetHeight = CONFIG.MUSHROOM_MODEL_HEIGHT * 0.95;
     const pickupRoundRadius = pickupTargetHeight * 0.34;
@@ -1613,6 +1674,8 @@ export class Chunk {
       treeFallbackMat,
       revealMarkerGeo,
       revealMarkerMat,
+      revealAuraGeo,
+      revealAuraMat,
       pickupGeos,
       pickupMats,
       thornFallbackGeo,

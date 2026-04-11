@@ -43,7 +43,6 @@ export class Game {
   private deathShouldFall = true;
   private shieldCharges = 0;
   private slowTimeTimer = 0;
-  private obstacleRevealTimer = 0;
   private miniDashTimer = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -60,6 +59,7 @@ export class Game {
 
     const library = new PatternLibrary();
     this.chunks   = new ChunkManager(this.renderer.scene, library);
+    this.chunks.setObstacleRevealEnabled(false);
     this.player   = new PlayerController();
     this.playerVisual = new PlayerVisual(this.renderer.scene);
     this.lastPlayerState = this.player.state;
@@ -112,7 +112,11 @@ export class Game {
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
     const previousState = this.lastPlayerState;
+    const wasSlowTimeActive = this.slowTimeTimer > 0;
     this.updatePickupTimers(dt);
+    if (wasSlowTimeActive && this.slowTimeTimer <= 0) {
+      this.audio.playSlowTimeEnd();
+    }
     this.difficulty.update(dt);
     const diff = this.applyPickupDifficulty(this.difficulty.params);
 
@@ -127,12 +131,15 @@ export class Game {
     if (state.consumedShield && this.shieldCharges > 0) {
       this.shieldCharges = Math.max(0, this.shieldCharges - 1);
       this.settings.triggerHaptic('success');
+      this.audio.playShieldBreak();
     }
 
     this.playMovementSfx(previousState, state);
     if (state.isAlive && pendingPickup >= 0) {
       this.applyCollectedPickup(pendingPickup);
     }
+    this.audio.setShieldLoopActive(this.shieldCharges > 0);
+    this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
     this.playerVisual.setShieldState(this.shieldCharges > 0, state.obstacleGhostSeconds > 0);
     this.lastPlayerState = state;
 
@@ -157,6 +164,7 @@ export class Game {
   private startDeathSequence(state: PlayerState, speed: number): void {
     this.phase = GamePhase.DYING;
     this.clearActivePickupEffects();
+    this.audio.stopPickupLoops();
     this.playerVisual.setShieldState(false, false);
     this.deathSequenceTimer = 0;
     this.deathFallVelocity = 0;
@@ -214,26 +222,17 @@ export class Game {
     this.deathShouldFall = true;
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.playerVisual.setShieldState(false, false);
+    this.audio.stopPickupLoops();
     this.hud.reset();
     this.camera.snap(this.player.state);
   }
 
   private updatePickupTimers(dt: number): void {
-    const wasRevealActive = this.obstacleRevealTimer > 0;
-
     if (this.slowTimeTimer > 0) {
       this.slowTimeTimer = Math.max(0, this.slowTimeTimer - dt);
     }
-    if (this.obstacleRevealTimer > 0) {
-      this.obstacleRevealTimer = Math.max(0, this.obstacleRevealTimer - dt);
-    }
     if (this.miniDashTimer > 0) {
       this.miniDashTimer = Math.max(0, this.miniDashTimer - dt);
-    }
-
-    const isRevealActive = this.obstacleRevealTimer > 0;
-    if (isRevealActive !== wasRevealActive) {
-      this.chunks.setObstacleRevealEnabled(isRevealActive);
     }
   }
 
@@ -259,22 +258,24 @@ export class Game {
     this.settings.triggerHaptic('medium');
     if (pickup === PickupType.SHIELD) {
       this.shieldCharges = Math.min(CONFIG.PICKUPS.SHIELD_MAX_CHARGES, this.shieldCharges + 1);
+      this.audio.playShieldPickup();
       return;
     }
 
     if (pickup === PickupType.SLOW_TIME) {
       this.slowTimeTimer = CONFIG.PICKUPS.SLOW_TIME_DURATION_SECONDS;
+      this.audio.playSlowTimePickup();
       return;
     }
 
     if (pickup === PickupType.OBSTACLE_REVEAL) {
-      this.obstacleRevealTimer = CONFIG.PICKUPS.REVEAL_DURATION_SECONDS;
-      this.chunks.setObstacleRevealEnabled(true);
+      // Obstacle-reveal feature is intentionally disabled for now.
       return;
     }
 
     if (pickup === PickupType.MINI_DASH) {
       this.miniDashTimer = CONFIG.PICKUPS.DASH_DURATION_SECONDS;
+      this.audio.playMiniDashPickup();
     }
   }
 
@@ -282,14 +283,13 @@ export class Game {
     return {
       shieldCharges: this.shieldCharges,
       slowTimeSeconds: this.slowTimeTimer,
-      revealSeconds: this.obstacleRevealTimer,
+      revealSeconds: 0,
       dashSeconds: this.miniDashTimer,
     };
   }
 
   private clearActivePickupEffects(): void {
     this.slowTimeTimer = 0;
-    this.obstacleRevealTimer = 0;
     this.miniDashTimer = 0;
     this.chunks.setObstacleRevealEnabled(false);
   }
@@ -317,7 +317,6 @@ export class Game {
     const startedSurfaceShift = current.surfaceT + 0.0001 < previous.surfaceT;
     if (startedSurfaceShift) {
       this.settings.triggerHaptic('medium');
-      this.audio.playSurfaceShift();
     }
   }
 }
