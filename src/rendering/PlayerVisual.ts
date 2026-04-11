@@ -88,6 +88,7 @@ export class PlayerVisual {
     );
     const mat = new THREE.MeshLambertMaterial({ color: CONFIG.COLOR.PLAYER });
     this.fallbackMesh = new THREE.Mesh(geo, mat);
+    this.fallbackMesh.visible = false;
     const bubbleGeo = new THREE.SphereGeometry(CONFIG.PLAYER_HALF_Y * 2.5, 18, 14);
     const bubbleMat = new THREE.MeshBasicMaterial({
       color: 0x5ab9ff,
@@ -118,9 +119,6 @@ export class PlayerVisual {
   setCharacter(character: PlayerCharacterId): void {
     if (character === this.activeCharacter && (this.activeModelRoot || this.loadingCharacter === character)) return;
     this.activeCharacter = character;
-    this.clearAnimationBindings();
-    this.clearLoadedModel();
-    this.fallbackMesh.visible = true;
     this.modelLoadToken++;
     this.loadingCharacter = character;
     this.loadCharacterAt(character, 0, this.modelLoadToken);
@@ -299,11 +297,14 @@ export class PlayerVisual {
         const modelPivot = new THREE.Group();
         modelPivot.rotation.y = CONFIG.PLAYER_MODEL_YAW;
         modelPivot.add(modelRoot);
+
+        // Swap only after the next character is fully prepared so we never flash the fallback cube.
+        this.clearAnimationBindings();
+        this.clearLoadedModel();
         this.modelAnchor.add(modelPivot);
 
         this.activeModelRoot = modelRoot;
         this.activeModelPivot = modelPivot;
-        this.fallbackMesh.visible = false;
         this.loadingCharacter = null;
 
         this.bindAnimations(modelRoot, gltf.animations);
