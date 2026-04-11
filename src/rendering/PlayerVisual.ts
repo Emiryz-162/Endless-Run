@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SurfaceSystem } from '../player/SurfaceSystem';
 import { CONFIG } from '../config';
 import { GamePhase, PlayerState, Surface } from '../types';
+import { FootCloudEffectSystem } from './FootCloudEffectSystem';
 
 type AnimState = 'none' | 'run' | 'air' | 'death' | 'idle';
 const MODEL_URLS = ['/assets/models/rabbit.glb', '/assets/models/low_poly_rabbit.glb'] as const;
@@ -19,6 +20,9 @@ export class PlayerVisual {
   private readonly _right = new THREE.Vector3(1, 0, 0);
   private readonly _basis = new THREE.Matrix4();
   private readonly _targetScale = new THREE.Vector3(1, 1, 1);
+  private readonly _fxOrigin = new THREE.Vector3();
+  private readonly _fxNormal = new THREE.Vector3();
+  private readonly footCloudFx: FootCloudEffectSystem;
 
   private mixer: THREE.AnimationMixer | null = null;
   private runAction: THREE.AnimationAction | null = null;
@@ -62,6 +66,7 @@ export class PlayerVisual {
     this.root.add(this.modelAnchor);
     this.root.add(this.shieldBubble);
     this.scene.add(this.root);
+    this.footCloudFx = new FootCloudEffectSystem(this.scene);
 
     this.loadRabbit();
   }
@@ -82,6 +87,7 @@ export class PlayerVisual {
       this.mixer.update(dt);
     }
     this.updateSecondaryMotion(dt, state, phase);
+    this.footCloudFx.update(dt);
   }
 
   private syncRotation(surface: Surface, targetSurface: Surface, t: number): void {
@@ -107,13 +113,21 @@ export class PlayerVisual {
     if (!this.wasGrounded && state.isGrounded) {
       this.landingPunch = 1;
       this.jumpFlipActive = false;
+      if (phase === GamePhase.PLAYING && state.isAlive) {
+        this.emitFootCloudBurst(state);
+      }
     }
     this.wasGrounded = state.isGrounded;
     this.landingPunch = Math.max(0, this.landingPunch - dt * A.LAND_PUNCH_DECAY);
 
-    if (startedJump && Math.random() < A.JUMP_FLIP_CHANCE) {
-      this.jumpFlipActive = true;
-      this.jumpFlipDirection = Math.random() < 0.5 ? -1 : 1;
+    if (startedJump) {
+      if (phase === GamePhase.PLAYING && state.isAlive) {
+        this.emitFootCloudBurst(state);
+      }
+      if (Math.random() < A.JUMP_FLIP_CHANCE) {
+        this.jumpFlipActive = true;
+        this.jumpFlipDirection = Math.random() < 0.5 ? -1 : 1;
+      }
     }
 
     const lateralVelocity = (state.lateralOffset - this.prevLateralOffset) / safeDt;
@@ -189,6 +203,17 @@ export class PlayerVisual {
     } else {
       this.modelAnchor.visible = true;
     }
+  }
+
+  private emitFootCloudBurst(state: PlayerState): void {
+    const contactSurface = state.surface;
+    this._fxNormal.copy(SurfaceSystem.inwardNormal(contactSurface));
+    this._fxOrigin.set(
+      state.x - this._fxNormal.x * CONFIG.PLAYER_COLLIDER_RADIUS,
+      state.y - this._fxNormal.y * CONFIG.PLAYER_COLLIDER_RADIUS,
+      state.z,
+    );
+    this.footCloudFx.spawnBurst(this._fxOrigin.x, this._fxOrigin.y, this._fxOrigin.z, contactSurface);
   }
 
   private loadRabbit(): void {
