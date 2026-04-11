@@ -20,6 +20,8 @@ interface SfxPool {
   cursor: number;
 }
 
+type SfxBufferMap = Partial<Record<SfxKey, AudioBuffer>>;
+
 const BGM_PATH = '/assets/audio/music/bgm_main_loop.ogg';
 
 const SFX_CONFIG: Readonly<Record<SfxKey, { path: string; volume: number; voices: number }>> = {
@@ -41,10 +43,13 @@ export class AudioManager {
   private readonly bgm: HTMLAudioElement;
   private readonly sfxPools: Record<SfxKey, SfxPool>;
   private readonly unlockHandler: () => void;
+  private readonly audioContext: AudioContext | null;
+  private readonly sfxBuffers: SfxBufferMap = {};
   private musicEnabled = true;
   private fxEnabled = true;
 
   constructor(settings: GameSettings) {
+    this.audioContext = this.createAudioContext();
     this.bgm = new Audio(BGM_PATH);
     this.bgm.loop = true;
     this.bgm.preload = 'auto';
@@ -66,6 +71,7 @@ export class AudioManager {
     };
 
     this.unlockHandler = () => {
+      void this.resumeAudioContext();
       void this.tryStartBgm();
     };
 
@@ -76,6 +82,7 @@ export class AudioManager {
     });
 
     this.attachUnlockListeners();
+    void this.preloadSfxBuffers();
     void this.tryStartBgm();
   }
 
@@ -151,6 +158,7 @@ export class AudioManager {
       voice.preload = 'auto';
       voice.loop = false;
       voice.volume = cfg.volume;
+      voice.load();
       voices.push(voice);
     }
 
@@ -162,7 +170,11 @@ export class AudioManager {
 
   private playSfx(key: SfxKey): void {
     if (!this.fxEnabled) return;
+    if (this.playBufferedSfx(key)) return;
+    this.playHtmlSfx(key);
+  }
 
+  private playHtmlSfx(key: SfxKey): void {
     const pool = this.sfxPools[key];
     const voices = pool.voices;
     if (voices.length === 0) return;
@@ -188,6 +200,25 @@ export class AudioManager {
     void selected.play();
   }
 
+  private playBufferedSfx(key: SfxKey): boolean {
+    const ctx = this.audioContext;
+    if (!ctx || ctx.state !== 'running') return false;
+
+    const buffer = this.sfxBuffers[key];
+    if (!buffer) return false;
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = SFX_CONFIG[key].volume;
+
+    source.connect(gainNode);
+    gainNode.connect(ctx.destination);
+    source.start();
+    return true;
+  }
+
   private async tryStartBgm(): Promise<void> {
     if (!this.musicEnabled) return;
     if (!this.bgm.paused) return;
@@ -197,6 +228,46 @@ export class AudioManager {
     } catch {
       // Autoplay can be blocked until first user gesture.
     }
+  }
+
+  private createAudioContext(): AudioContext | null {
+    const Ctx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return null;
+    try {
+      return new Ctx();
+    } catch {
+      return null;
+    }
+  }
+
+  private async resumeAudioContext(): Promise<void> {
+    if (!this.audioContext) return;
+    if (this.audioContext.state === 'running') return;
+    try {
+      await this.audioContext.resume();
+    } catch {
+      // iOS can still reject resume until valid user gesture timing.
+    }
+  }
+
+  private async preloadSfxBuffers(): Promise<void> {
+    const ctx = this.audioContext;
+    if (!ctx) return;
+
+    const entries = Object.entries(SFX_CONFIG) as Array<[SfxKey, { path: string; volume: number; voices: number }]>;
+    await Promise.all(
+      entries.map(async ([key, cfg]) => {
+        try {
+          const response = await fetch(cfg.path);
+          if (!response.ok) return;
+          const data = await response.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(data.slice(0));
+          this.sfxBuffers[key] = decoded;
+        } catch {
+          // Fallback to HTMLAudio pool when decode/load fails.
+        }
+      }),
+    );
   }
 
   private attachUnlockListeners(): void {
