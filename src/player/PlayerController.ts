@@ -409,16 +409,21 @@ export class PlayerController {
   }
 
   private checkPickupCollect(chunks: ChunkManager): void {
-    const pickupSurface = this.supportSurface ?? this.gravitySurface;
-    const lateral = SurfaceSystem.lateralFromWorld(pickupSurface, this.position.x, this.position.y);
-    const heightAboveSurface = Math.max(
-      0,
-      SurfaceSystem.distanceToSurface(pickupSurface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS,
-    );
+    // Match obstacle collision behavior: allow pickup collection from any surface
+    // if the player capsule is close enough to that surface's pickup volume.
+    for (let s = 0; s < 4; s++) {
+      const pickupSurface = s as Surface;
+      const lateral = SurfaceSystem.lateralFromWorld(pickupSurface, this.position.x, this.position.y);
+      const heightAboveSurface = Math.max(
+        0,
+        SurfaceSystem.distanceToSurface(pickupSurface, this.position.x, this.position.y) - CONFIG.PLAYER_COLLIDER_RADIUS,
+      );
 
-    const pickup = chunks.tryCollectPickup(this.position.z, pickupSurface, lateral, heightAboveSurface);
-    if (pickup < 0) return;
-    this.collectedPickup = pickup;
+      const pickup = chunks.tryCollectPickup(this.position.z, pickupSurface, lateral, heightAboveSurface);
+      if (pickup < 0) continue;
+      this.collectedPickup = pickup;
+      return;
+    }
   }
 
   private die(cause: DeathCause): void {
