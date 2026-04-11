@@ -221,7 +221,7 @@ export class ChunkManager {
 
     const worldZ =
       this.nextIndex === 0
-        ? 0
+        ? this.getInitialFrontWorldZ()
         : (this.active[this.active.length - 1]?.worldZ ?? 0) - CONFIG.CHUNK_LENGTH;
 
     const data = this.generateChunkData(this.nextIndex, difficulty);
@@ -230,6 +230,12 @@ export class ChunkManager {
     chunk.updateObstacles(this.elapsedTime);
     this.active.push(chunk);
     this.nextIndex++;
+  }
+
+  private getInitialFrontWorldZ(): number {
+    const maxBackTiles = CONFIG.TILES_PER_CHUNK;
+    const backTiles = Math.max(0, Math.min(CONFIG.START_BACK_TILES, maxBackTiles));
+    return (backTiles / CONFIG.TILES_PER_CHUNK) * CONFIG.CHUNK_LENGTH;
   }
 
   private despawnBehind(playerZ: number): void {

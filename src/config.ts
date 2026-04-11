@@ -14,6 +14,7 @@ export const CONFIG = {
   ENABLE_OBSTACLES: true,
   CHUNKS_AHEAD: 8,
   CHUNKS_BEHIND: 3,
+  START_BACK_TILES: 2,
 
   // Player movement
   GRAVITY_STRENGTH: 22,
