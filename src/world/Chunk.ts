@@ -9,6 +9,8 @@ const CL = CONFIG.CHUNK_LENGTH;
 const N = CONFIG.TILES_PER_CHUNK;
 const TW = (W * 2) / N;
 const SLAB = 0.18;
+const TILE_VISUAL_THICKNESS = Math.max(CONFIG.TILE_VISUAL_THICKNESS, SLAB);
+const TILE_INNER_FACE_INSET = SLAB;
 const MAX_OBSTACLES_PER_CHUNK = N * 4;
 const ENABLE_CHUNK_BACKDROP = false;
 const MAX_SOLID_TILES_PER_CHUNK = N * 4;
@@ -1002,22 +1004,25 @@ export class Chunk {
 
   private placeTile(surface: Surface, lateral: number, localZ: number): void {
     this.tileDummy.scale.set(1, 1, 1);
+    const halfThickness = TILE_VISUAL_THICKNESS * 0.5;
+    // Keep the inner/play-facing tile face fixed, extend extra thickness outward only.
+    const innerFaceInset = TILE_INNER_FACE_INSET;
 
     switch (surface) {
       case Surface.FLOOR:
-        this.tileDummy.position.set(lateral, -W + SLAB / 2, localZ);
+        this.tileDummy.position.set(lateral, -W + innerFaceInset - halfThickness, localZ);
         this.tileDummy.rotation.set(0, 0, 0);
         break;
       case Surface.RIGHT:
-        this.tileDummy.position.set(W - SLAB / 2, lateral, localZ);
+        this.tileDummy.position.set(W - innerFaceInset + halfThickness, lateral, localZ);
         this.tileDummy.rotation.set(0, 0, -Math.PI / 2);
         break;
       case Surface.CEILING:
-        this.tileDummy.position.set(-lateral, W - SLAB / 2, localZ);
+        this.tileDummy.position.set(-lateral, W - innerFaceInset + halfThickness, localZ);
         this.tileDummy.rotation.set(0, 0, Math.PI);
         break;
       case Surface.LEFT:
-        this.tileDummy.position.set(-W + SLAB / 2, -lateral, localZ);
+        this.tileDummy.position.set(-W + innerFaceInset - halfThickness, -lateral, localZ);
         this.tileDummy.rotation.set(0, 0, Math.PI / 2);
         break;
     }
@@ -1572,7 +1577,7 @@ export class Chunk {
   }
 
   static createSharedAssets(): ChunkSharedAssets {
-    const tileGeo = new THREE.BoxGeometry(TW, SLAB, CL);
+    const tileGeo = new THREE.BoxGeometry(TW, TILE_VISUAL_THICKNESS, CL);
     const tileMats = TILE_COLORS.map((color) => new THREE.MeshLambertMaterial({ color }));
 
     const backdropGeo = new THREE.PlaneGeometry(W * 2, CL);

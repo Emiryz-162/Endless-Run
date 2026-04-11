@@ -7,6 +7,7 @@ export const CONFIG = {
   CHUNK_LENGTH: 20,
   TILES_PER_CHUNK: 5,
   TILE_WIDTH: 2.5,
+  TILE_VISUAL_THICKNESS: 0.62,
 
   // Pool / chunk management
   CHUNK_POOL_SIZE: 14,
