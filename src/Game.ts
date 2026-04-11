@@ -253,7 +253,7 @@ export class Game {
 
     this.playMovementSfx(previousState, state);
     if (state.isAlive && pendingPickup >= 0) {
-      this.applyCollectedPickup(pendingPickup);
+      this.applyCollectedPickup(pendingPickup, state);
     }
     this.audio.setShieldLoopActive(this.shieldCharges > 0);
     this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
@@ -418,7 +418,7 @@ export class Game {
     };
   }
 
-  private applyCollectedPickup(pickup: PickupType | -1): void {
+  private applyCollectedPickup(pickup: PickupType | -1, state: PlayerState): void {
     if (pickup < 0) return;
 
     this.settings.triggerHaptic('medium');
@@ -441,6 +441,7 @@ export class Game {
 
     if (pickup === PickupType.MINI_DASH) {
       this.miniDashTimer = CONFIG.PICKUPS.DASH_DURATION_SECONDS;
+      this.playerVisual.triggerRocketPickupBurst(state);
       this.audio.playMiniDashPickup();
     }
   }

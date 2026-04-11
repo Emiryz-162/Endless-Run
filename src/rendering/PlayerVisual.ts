@@ -4,6 +4,7 @@ import { SurfaceSystem } from '../player/SurfaceSystem';
 import { CONFIG } from '../config';
 import { GamePhase, PlayerState, Surface } from '../types';
 import { FootCloudEffectSystem } from './FootCloudEffectSystem';
+import { RocketPickupEffectSystem } from './RocketPickupEffectSystem';
 
 type AnimState = 'none' | 'run' | 'air' | 'death' | 'idle';
 const MODEL_URLS = ['/assets/models/rabbit.glb', '/assets/models/low_poly_rabbit.glb'] as const;
@@ -23,6 +24,7 @@ export class PlayerVisual {
   private readonly _fxOrigin = new THREE.Vector3();
   private readonly _fxNormal = new THREE.Vector3();
   private readonly footCloudFx: FootCloudEffectSystem;
+  private readonly rocketPickupFx: RocketPickupEffectSystem;
 
   private mixer: THREE.AnimationMixer | null = null;
   private runAction: THREE.AnimationAction | null = null;
@@ -67,6 +69,7 @@ export class PlayerVisual {
     this.root.add(this.shieldBubble);
     this.scene.add(this.root);
     this.footCloudFx = new FootCloudEffectSystem(this.scene);
+    this.rocketPickupFx = new RocketPickupEffectSystem(this.scene);
 
     this.loadRabbit();
   }
@@ -88,6 +91,11 @@ export class PlayerVisual {
     }
     this.updateSecondaryMotion(dt, state, phase);
     this.footCloudFx.update(dt);
+    this.rocketPickupFx.update(dt);
+  }
+
+  triggerRocketPickupBurst(state: PlayerState): void {
+    this.rocketPickupFx.spawnBurst(state.x, state.y, state.z, state.surface);
   }
 
   private syncRotation(surface: Surface, targetSurface: Surface, t: number): void {
