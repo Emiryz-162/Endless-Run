@@ -283,7 +283,6 @@ export class Game {
     this.audio.playRestart();
     this.chunks.setTutorialMode(false);
     this.tutorial.hide();
-    this.reset();
     this.settingsButtonEl.classList.remove('hidden');
     this.settingsButtonEl.classList.add('ui-pending-entry');
     this.menu.hide();

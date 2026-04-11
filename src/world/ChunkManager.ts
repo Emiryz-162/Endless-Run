@@ -36,6 +36,10 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
 function shiftSurface(surface: Surface, direction: 1 | -1): Surface {
   return ((surface + direction + 4) % 4) as Surface;
 }
@@ -55,6 +59,8 @@ export class ChunkManager {
   private rotationCursorSurface: Surface = Surface.FLOOR;
   private comfortPrimarySurface: Surface = Surface.FLOOR;
   private comfortPrimaryStreak = 0;
+  private largeGapNextChunk = false;
+  private largeGapCooldownChunks = 0;
   private obstacleRevealEnabled = false;
   private tutorialMode = false;
   private tutorialObstacleStartChunk = Number.POSITIVE_INFINITY;
@@ -190,6 +196,8 @@ export class ChunkManager {
     this.rotationCursorSurface = Surface.FLOOR;
     this.comfortPrimarySurface = Surface.FLOOR;
     this.comfortPrimaryStreak = 0;
+    this.largeGapNextChunk = false;
+    this.largeGapCooldownChunks = 0;
     this.resetPickupHistory();
     this.spawnInitialChunks();
   }
@@ -320,19 +328,44 @@ export class ChunkManager {
       };
     }
 
+    if (this.largeGapCooldownChunks > 0) {
+      this.largeGapCooldownChunks--;
+    }
+
+    if (this.largeGapNextChunk) {
+      this.largeGapNextChunk = false;
+      this.largeGapCooldownChunks = this.randomInt(
+        CONFIG.DIFFICULTY.LARGE_GAP_COOLDOWN_CHUNKS_MIN,
+        CONFIG.DIFFICULTY.LARGE_GAP_COOLDOWN_CHUNKS_MAX,
+        rng,
+      );
+      const eventChunk = this.generateLargeGapChunkData(index, difficulty, rng);
+      this.updateFloorSupportStreak(eventChunk.surfaces);
+      return eventChunk;
+    }
+
+    if (this.shouldScheduleLargeGapEvent(difficulty, rng)) {
+      this.largeGapNextChunk = true;
+      const prepChunk = this.generatePrepChunkData(index, difficulty, rng);
+      this.updateFloorSupportStreak(prepChunk.surfaces);
+      return prepChunk;
+    }
+
     const surfaces = this.createSolidSurfaces();
+    const pressure = this.computeGenerationPressure(difficulty);
     const mustSupportFloor = this.lowFloorSupportStreak >= CONFIG.GENERATION.MAX_CONSECUTIVE_LOW_FLOOR_SUPPORT;
-    const layoutKind = this.chooseLayoutKind(difficulty.level, rng, mustSupportFloor);
+    const layoutKind = this.chooseLayoutKind(pressure, rng, mustSupportFloor);
 
     let primarySurface: Surface = Surface.FLOOR;
+    let layoutForcedShift: Surface | -1 = -1;
     if (layoutKind === 'single') {
       const result = this.applySingleRouteLayout(surfaces, difficulty, rng, mustSupportFloor);
       primarySurface = result.primary;
-      void result.forceShift;
+      layoutForcedShift = result.forceShift;
     } else if (layoutKind === 'dual') {
       const result = this.applyDualRouteLayout(surfaces, difficulty, rng, mustSupportFloor);
       primarySurface = result.primary;
-      void result.forceShift;
+      layoutForcedShift = result.forceShift;
     } else {
       this.applyBreatherGaps(surfaces, difficulty, rng);
       primarySurface = this.pickPrimarySurface(rng, mustSupportFloor);
@@ -340,12 +373,17 @@ export class ChunkManager {
 
     const depletion = this.applySurfaceDepletion(surfaces, difficulty, rng, primarySurface);
 
-    const comfort = this.enforceComfortRoutes(surfaces, difficulty, rng);
+    const comfort = this.enforceComfortRoutes(
+      surfaces,
+      difficulty,
+      rng,
+      layoutForcedShift !== -1 ? layoutForcedShift : null,
+    );
     const obstaclePlan: DepletionPlan = {
       mode: depletion.mode,
       emptied: this.getAllSurfaces().filter((surface) => !comfort.walkable.includes(surface)),
       survivors: [...comfort.walkable],
-      forcedShift: comfort.primary,
+      forcedShift: layoutForcedShift !== -1 ? layoutForcedShift : comfort.primary,
     };
 
     this.applyObstacleLayout(surfaces, difficulty, rng, obstaclePlan);
@@ -357,20 +395,158 @@ export class ChunkManager {
     this.lastPrimarySurface = primarySurface;
     this.lastLayoutKind = layoutKind;
 
+    const patternHint = this.library.getPattern(difficulty.level, rng());
+    const chunkData: ChunkData = {
+      index,
+      pattern: `${layoutKind.toUpperCase()}_${depletion.mode.toUpperCase()}_COMFORT_${patternHint.name}`,
+      forceShiftToSurface: obstaclePlan.forcedShift,
+      surfaces,
+    };
+    this.updateFloorSupportStreak(chunkData.surfaces);
+    return chunkData;
+  }
+
+  private generatePrepChunkData(
+    index: number,
+    difficulty: DifficultyParams,
+    rng: () => number,
+  ): ChunkData {
+    const D = CONFIG.DIFFICULTY;
+    const pressure = this.computeGenerationPressure(difficulty);
+    const surfaces = this.createSolidSurfaces();
+    const primary = this.pickPrimarySurface(rng, false);
+    const supportA = shiftSurface(primary, rng() < 0.5 ? 1 : -1);
+    const supportB = shiftSurface(primary, supportA === shiftSurface(primary, 1) ? -1 : 1);
+    const walkable: Surface[] = [primary, supportA, supportB];
+
+    this.setSurfaceWalkable(
+      surfaces[primary],
+      lerp(D.PREP_PRIMARY_GAP_MIN, D.PREP_PRIMARY_GAP_MAX, pressure),
+      4,
+      rng,
+    );
+    this.setSurfaceWalkable(
+      surfaces[supportA],
+      lerp(D.PREP_SUPPORT_GAP_MIN, D.PREP_SUPPORT_GAP_MAX, pressure),
+      3,
+      rng,
+    );
+    this.setSurfaceWalkable(
+      surfaces[supportB],
+      lerp(D.PREP_SUPPORT_GAP_MIN, D.PREP_SUPPORT_GAP_MAX, pressure),
+      2,
+      rng,
+    );
+
+    const offRouteGap = lerp(D.PREP_OFF_ROUTE_GAP_MIN, D.PREP_OFF_ROUTE_GAP_MAX, pressure);
+    for (const surface of this.getAllSurfaces()) {
+      if (walkable.includes(surface)) continue;
+      this.applyAggressiveGaps(surfaces[surface], offRouteGap, rng);
+    }
+
+    this.applyPickupLayout(index, surfaces, difficulty, rng, walkable);
+    this.ensureAtLeastOneGap(surfaces, rng);
+    this.sanitizeTileOccupancy(surfaces);
+    this.lastPrimarySurface = primary;
+    this.lastLayoutKind = 'breather';
+
+    return {
+      index,
+      pattern: 'PREP_DENSE_FOR_LARGE_GAP',
+      forceShiftToSurface: primary,
+      surfaces,
+    };
+  }
+
+  private generateLargeGapChunkData(
+    index: number,
+    difficulty: DifficultyParams,
+    rng: () => number,
+  ): ChunkData {
+    const D = CONFIG.DIFFICULTY;
+    const pressure = this.computeGenerationPressure(difficulty);
+    const surfaces = this.createSolidSurfaces();
+    const primary = this.pickShiftedSurface(this.comfortPrimarySurface, rng);
+    const support = shiftSurface(primary, rng() < 0.5 ? 1 : -1);
+    const escapeSurface = shiftSurface(primary, support === shiftSurface(primary, 1) ? -1 : 1);
+    const walkable: Surface[] = [primary, support];
+
+    for (const surface of this.getAllSurfaces()) {
+      this.fillSurfaceAsGaps(surfaces[surface]);
+    }
+
+    this.setSurfaceWalkable(
+      surfaces[primary],
+      lerp(D.LARGE_GAP_PRIMARY_MIN, D.LARGE_GAP_PRIMARY_MAX, pressure),
+      3,
+      rng,
+    );
+    this.setSurfaceWalkable(
+      surfaces[support],
+      lerp(D.LARGE_GAP_SUPPORT_MIN, D.LARGE_GAP_SUPPORT_MAX, pressure),
+      2,
+      rng,
+    );
+
+    const escapeChance = lerp(
+      D.LARGE_GAP_ESCAPE_SURFACE_CHANCE_MIN,
+      D.LARGE_GAP_ESCAPE_SURFACE_CHANCE_MAX,
+      pressure,
+    );
+    if (rng() < escapeChance) {
+      this.ensureSolidCount(surfaces[escapeSurface], 1, rng);
+      walkable.push(escapeSurface);
+    }
+
+    const obstaclePlan: DepletionPlan = {
+      mode: 'multi_empty',
+      emptied: this.getAllSurfaces().filter((surface) => !walkable.includes(surface)),
+      survivors: [...walkable],
+      forcedShift: primary,
+    };
+
+    this.applyObstacleLayout(surfaces, difficulty, rng, obstaclePlan);
+    this.clearObstaclesOnSurface(surfaces, primary);
+    if (walkable.length > 2) {
+      this.clearObstaclesOnSurface(surfaces, walkable[2]);
+    }
+    this.applyPickupLayout(index, surfaces, difficulty, rng, walkable);
+    this.ensureAtLeastOneGap(surfaces, rng);
+    this.sanitizeTileOccupancy(surfaces);
+
+    this.comfortPrimarySurface = primary;
+    this.comfortPrimaryStreak = 1;
+    this.lastPrimarySurface = primary;
+    this.lastLayoutKind = 'single';
+
+    return {
+      index,
+      pattern: 'LARGE_SURFACE_GAP_EVENT',
+      forceShiftToSurface: primary,
+      surfaces,
+    };
+  }
+
+  private shouldScheduleLargeGapEvent(difficulty: DifficultyParams, rng: () => number): boolean {
+    if (this.largeGapCooldownChunks > 0) return false;
+    if (difficulty.elapsedSeconds < CONFIG.DIFFICULTY.LARGE_GAP_UNLOCK_SECONDS) return false;
+
+    const postSeconds = Math.max(0, difficulty.elapsedSeconds - CONFIG.DIFFICULTY.RAMP_DURATION);
+    const chance = Math.min(
+      CONFIG.DIFFICULTY.LARGE_GAP_EVENT_CHANCE_CAP,
+      CONFIG.DIFFICULTY.LARGE_GAP_EVENT_CHANCE_BASE +
+      postSeconds * CONFIG.DIFFICULTY.LARGE_GAP_EVENT_CHANCE_PER_SECOND,
+    );
+    return rng() < chance;
+  }
+
+  private updateFloorSupportStreak(surfaces: TileData[][]): void {
     const floorSolidCount = this.countSolid(surfaces[Surface.FLOOR]);
     if (floorSolidCount <= 1) {
       this.lowFloorSupportStreak++;
-    } else {
-      this.lowFloorSupportStreak = 0;
+      return;
     }
-
-    const patternHint = this.library.getPattern(difficulty.level, rng());
-    return {
-      index,
-      pattern: `${layoutKind.toUpperCase()}_${depletion.mode.toUpperCase()}_COMFORT_${patternHint.name}`,
-      forceShiftToSurface: comfort.primary,
-      surfaces,
-    };
+    this.lowFloorSupportStreak = 0;
   }
 
   private generateTutorialChunkData(index: number): ChunkData {
@@ -424,13 +600,17 @@ export class ChunkManager {
     surfaces: [TileData[], TileData[], TileData[], TileData[]],
     difficulty: DifficultyParams,
     rng: () => number,
+    preferredPrimary: Surface | null = null,
   ): ComfortRoutePlan {
     const G = CONFIG.GENERATION;
-    const shiftChance = lerp(G.COMFORT_SHIFT_CHANCE_MIN, G.COMFORT_SHIFT_CHANCE_MAX, difficulty.level);
+    const pressure = this.computeGenerationPressure(difficulty);
+    const shiftChance = lerp(G.COMFORT_SHIFT_CHANCE_MIN, G.COMFORT_SHIFT_CHANCE_MAX, pressure);
     const mustShift = this.comfortPrimaryStreak >= G.COMFORT_MAX_PRIMARY_STREAK;
-    let primary = this.comfortPrimarySurface;
+    let primary = preferredPrimary ?? this.comfortPrimarySurface;
 
-    if (mustShift || rng() < shiftChance) {
+    if (preferredPrimary !== null) {
+      this.comfortPrimaryStreak = 1;
+    } else if (mustShift || rng() < shiftChance) {
       primary = this.pickShiftedSurface(primary, rng);
       this.comfortPrimaryStreak = 1;
     } else {
@@ -446,7 +626,7 @@ export class ChunkManager {
     const secondSupportChance = lerp(
       G.COMFORT_SECOND_SUPPORT_CHANCE_MIN,
       G.COMFORT_SECOND_SUPPORT_CHANCE_MAX,
-      difficulty.level,
+      pressure,
     );
 
     const walkable: Surface[] = [primary, supportA];
@@ -454,16 +634,16 @@ export class ChunkManager {
       walkable.push(supportB);
     }
 
-    const primaryGapChance = lerp(G.COMFORT_PRIMARY_GAP_MIN, G.COMFORT_PRIMARY_GAP_MAX, difficulty.level);
+    const primaryGapChance = lerp(G.COMFORT_PRIMARY_GAP_MIN, G.COMFORT_PRIMARY_GAP_MAX, pressure);
     this.setSurfaceWalkable(surfaces[primary], primaryGapChance, G.COMFORT_PRIMARY_MIN_SOLID, rng);
 
     for (const support of walkable) {
       if (support === primary) continue;
-      const supportGapChance = lerp(G.COMFORT_SUPPORT_GAP_MIN, G.COMFORT_SUPPORT_GAP_MAX, difficulty.level);
+      const supportGapChance = lerp(G.COMFORT_SUPPORT_GAP_MIN, G.COMFORT_SUPPORT_GAP_MAX, pressure);
       this.setSurfaceWalkable(surfaces[support], supportGapChance, G.COMFORT_SUPPORT_MIN_SOLID, rng);
     }
 
-    const offRouteGapChance = lerp(G.COMFORT_OFF_ROUTE_GAP_MIN, G.COMFORT_OFF_ROUTE_GAP_MAX, difficulty.level);
+    const offRouteGapChance = lerp(G.COMFORT_OFF_ROUTE_GAP_MIN, G.COMFORT_OFF_ROUTE_GAP_MAX, pressure);
     for (const surface of this.getAllSurfaces()) {
       if (walkable.includes(surface)) continue;
       this.applyAggressiveGaps(surfaces[surface], offRouteGapChance, rng);
@@ -492,8 +672,9 @@ export class ChunkManager {
   }
 
   private applyAggressiveGaps(surface: TileData[], gapChance: number, rng: () => number): void {
+    const clampedChance = clamp01(gapChance);
     for (const tile of surface) {
-      if (tile.hasTile && rng() < gapChance) {
+      if (tile.hasTile && rng() < clampedChance) {
         tile.hasTile = false;
         tile.obstacleType = -1;
         tile.pickupType = -1;
@@ -546,6 +727,8 @@ export class ChunkManager {
     mustSupportFloor: boolean,
   ): { primary: Surface; forceShift: Surface | -1 } {
     const G = CONFIG.GENERATION;
+    const pressure = this.computeGenerationPressure(difficulty);
+    const gapPressure = this.computeGapPressure(difficulty);
     const primary = this.pickPrimarySurface(rng, mustSupportFloor);
     const secondary = shiftSurface(primary, rng() < 0.5 ? 1 : -1);
 
@@ -558,7 +741,11 @@ export class ChunkManager {
       tile.obstacleType = -1;
     }
 
-    const routeGapChance = lerp(G.SINGLE_ROUTE_GAP_MIN, G.SINGLE_ROUTE_GAP_MAX, difficulty.level);
+    const routeGapChance = lerp(
+      G.SINGLE_ROUTE_GAP_MIN,
+      G.SINGLE_ROUTE_GAP_MAX,
+      Math.max(pressure * 0.85, gapPressure),
+    );
     this.applyRandomGaps(surfaces[primary], routeGapChance, rng);
     this.ensureSolidCount(surfaces[primary], G.MIN_SOLID_SINGLE_ROUTE, rng);
 
@@ -581,6 +768,8 @@ export class ChunkManager {
     mustSupportFloor: boolean,
   ): { primary: Surface; forceShift: Surface | -1 } {
     const G = CONFIG.GENERATION;
+    const pressure = this.computeGenerationPressure(difficulty);
+    const gapPressure = this.computeGapPressure(difficulty);
     const primary = this.pickPrimarySurface(rng, mustSupportFloor);
     const secondary = shiftSurface(primary, rng() < 0.5 ? 1 : -1);
 
@@ -597,7 +786,11 @@ export class ChunkManager {
       tile.obstacleType = -1;
     }
 
-    const dualGapChance = lerp(G.DUAL_ROUTE_GAP_MIN, G.DUAL_ROUTE_GAP_MAX, difficulty.level);
+    const dualGapChance = lerp(
+      G.DUAL_ROUTE_GAP_MIN,
+      G.DUAL_ROUTE_GAP_MAX,
+      Math.max(pressure * 0.9, gapPressure),
+    );
     this.applyRandomGaps(surfaces[primary], dualGapChance, rng);
     this.applyRandomGaps(surfaces[secondary], dualGapChance, rng);
 
@@ -636,7 +829,13 @@ export class ChunkManager {
     rng: () => number,
   ): void {
     const G = CONFIG.GENERATION;
-    const gapChance = lerp(G.BREATHER_GAP_MIN, G.BREATHER_GAP_MAX, difficulty.level);
+    const pressure = this.computeGenerationPressure(difficulty);
+    const gapPressure = this.computeGapPressure(difficulty);
+    const gapChance = lerp(
+      G.BREATHER_GAP_MIN,
+      G.BREATHER_GAP_MAX,
+      Math.max(pressure * 0.7, gapPressure),
+    );
 
     for (let s = 0; s < 4; s++) {
       for (const tile of surfaces[s]) {
@@ -656,7 +855,7 @@ export class ChunkManager {
     primarySurface: Surface,
   ): DepletionPlan {
     const G = CONFIG.GENERATION;
-    const level = difficulty.level;
+    const level = this.computeGenerationPressure(difficulty);
     const allSurfaces = this.getAllSurfaces();
 
     let mode: DepletionMode = 'none';
@@ -751,29 +950,43 @@ export class ChunkManager {
     if (!CONFIG.ENABLE_OBSTACLES) return;
 
     const G = CONFIG.GENERATION;
-    const canSpawnAdvancedObstacles = difficulty.elapsedSeconds >= G.OBSTACLE_GRACE_SECONDS;
-    const mushroomChance = lerp(G.MUSHROOM_CHANCE_MIN, G.MUSHROOM_CHANCE_MAX, difficulty.level);
-    const treeToMushroomRatio = Math.max(0, G.TREE_TO_MUSHROOM_RATIO);
-    const treeShareWithinGrounded = treeToMushroomRatio / (1 + treeToMushroomRatio);
+    const D = CONFIG.DIFFICULTY;
+    const pressure = this.computeGenerationPressure(difficulty);
+    const obstaclePressure = this.computeObstaclePressure(difficulty);
+    const canSpawnAdvancedObstacles =
+      difficulty.elapsedSeconds >= Math.max(G.OBSTACLE_GRACE_SECONDS, D.OBSTACLE_INTRO_GRACE_SECONDS);
+    const baseSpawnChance = lerp(G.MUSHROOM_CHANCE_MIN, G.MUSHROOM_CHANCE_MAX, pressure);
+    const spawnChance = clamp01(Math.max(difficulty.obstacleChance, baseSpawnChance));
 
-    let thornProgress = 0;
-    if (difficulty.level > G.THORN_UNLOCK_LEVEL) {
-      const span = Math.max(0.001, 1 - G.THORN_UNLOCK_LEVEL);
-      thornProgress = (difficulty.level - G.THORN_UNLOCK_LEVEL) / span;
-    }
-    const thornChance = lerp(G.THORN_CHANCE_MIN, G.THORN_CHANCE_MAX, thornProgress);
-
-    const maxPerSurface = this.randomInt(
+    const configuredMaxPerSurface = this.randomInt(
       G.MAX_OBSTACLES_PER_SURFACE_MIN,
       G.MAX_OBSTACLES_PER_SURFACE_MAX,
       rng,
     );
+    const dynamicMaxPerSurface = obstaclePressure > 0.62 ? 2 : 1;
+    const maxPerSurface = Math.min(configuredMaxPerSurface, dynamicMaxPerSurface);
 
     const survivorKeep = lerp(
       G.SURVIVOR_OBSTACLE_KEEP_RATIO_MIN,
       G.SURVIVOR_OBSTACLE_KEEP_RATIO_MAX,
-      difficulty.level,
+      pressure,
     );
+
+    let treeBlend = clamp01(
+      (difficulty.elapsedSeconds - D.TREE_UNLOCK_SECONDS) / Math.max(1, D.TREE_BLEND_SECONDS),
+    );
+    let thornBlend = clamp01(
+      (difficulty.elapsedSeconds - D.THORN_UNLOCK_SECONDS) / Math.max(1, D.THORN_BLEND_SECONDS),
+    );
+    if (!canSpawnAdvancedObstacles) {
+      treeBlend = 0;
+      thornBlend = 0;
+    }
+    const thornShare = clamp01(D.THORN_PICK_CHANCE_MAX * thornBlend);
+    const treeShare = clamp01(
+      D.TREE_PICK_CHANCE_MAX * treeBlend * (1 - thornBlend * D.THORN_TREE_SUPPRESSION),
+    );
+    const treeThreshold = Math.min(1, thornShare + treeShare);
 
     for (let s = 0; s < 4; s++) {
       const surface = surfaces[s];
@@ -787,11 +1000,13 @@ export class ChunkManager {
         if (!tile.hasTile || tile.obstacleType >= 0) continue;
         if (placedOnSurface >= maxPerSurface) break;
 
-        if (rng() > mushroomChance) continue;
+        if (rng() > spawnChance) continue;
 
-        if (canSpawnAdvancedObstacles && thornProgress > 0 && rng() < thornChance) {
+        const typeRoll = rng();
+        if (thornShare > 0 && typeRoll < thornShare) {
+          this.ensureThornSupportTiles(surface, i);
           tile.obstacleType = ObstacleType.THORN_BALL_RAIL;
-        } else if (canSpawnAdvancedObstacles && rng() < treeShareWithinGrounded) {
+        } else if (treeShare > 0 && typeRoll < treeThreshold) {
           tile.obstacleType = ObstacleType.TREE;
         } else {
           tile.obstacleType = ObstacleType.MUSHROOM;
@@ -814,6 +1029,31 @@ export class ChunkManager {
     }
   }
 
+  private ensureThornSupportTiles(surface: TileData[], centerIndex: number): void {
+    const minTiles = Math.max(1, Math.min(CONFIG.THORN_MIN_LENGTH_TILES, surface.length));
+    let start = centerIndex - Math.floor((minTiles - 1) * 0.5);
+    let end = start + minTiles - 1;
+
+    if (start < 0) {
+      end = Math.min(surface.length - 1, end - start);
+      start = 0;
+    }
+    if (end >= surface.length) {
+      const overflow = end - (surface.length - 1);
+      start = Math.max(0, start - overflow);
+      end = surface.length - 1;
+    }
+
+    for (let i = start; i <= end; i++) {
+      const tile = surface[i];
+      tile.hasTile = true;
+      if (i !== centerIndex) {
+        tile.obstacleType = -1;
+      }
+      tile.pickupType = -1;
+    }
+  }
+
   private applyPickupLayout(
     chunkIndex: number,
     surfaces: [TileData[], TileData[], TileData[], TileData[]],
@@ -826,7 +1066,7 @@ export class ChunkManager {
     const chance = lerp(
       CONFIG.PICKUPS.BASE_SPAWN_CHANCE_MIN,
       CONFIG.PICKUPS.BASE_SPAWN_CHANCE_MAX,
-      difficulty.level,
+      this.computeGenerationPressure(difficulty),
     );
     const maxPerChunk = CONFIG.PICKUPS.MAX_PER_CHUNK;
     const usedTypesInChunk = new Set<PickupType>();
@@ -983,9 +1223,10 @@ export class ChunkManager {
   }
 
   private applyRandomGaps(surface: TileData[], chance: number, rng: () => number): void {
+    const clampedChance = clamp01(chance);
     for (const tile of surface) {
       if (!tile.hasTile) continue;
-      if (rng() < chance) {
+      if (rng() < clampedChance) {
         tile.hasTile = false;
         tile.obstacleType = -1;
         tile.pickupType = -1;
@@ -1045,6 +1286,44 @@ export class ChunkManager {
     }
 
     return picked;
+  }
+
+  private normalizeDifficultyValue(value: number, minValue: number, maxValue: number): number {
+    const span = Math.max(0.0001, maxValue - minValue);
+    return clamp01((value - minValue) / span);
+  }
+
+  private computeGapPressure(difficulty: DifficultyParams): number {
+    return this.normalizeDifficultyValue(
+      difficulty.gapChance,
+      CONFIG.DIFFICULTY.GAP_CHANCE_MIN,
+      CONFIG.DIFFICULTY.GAP_CHANCE_MAX,
+    );
+  }
+
+  private computeObstaclePressure(difficulty: DifficultyParams): number {
+    return this.normalizeDifficultyValue(
+      difficulty.obstacleChance,
+      CONFIG.DIFFICULTY.OBS_CHANCE_MIN,
+      CONFIG.DIFFICULTY.OBS_CHANCE_MAX,
+    );
+  }
+
+  private computeShiftPressure(difficulty: DifficultyParams): number {
+    return this.normalizeDifficultyValue(
+      difficulty.forcedShiftRate,
+      CONFIG.DIFFICULTY.SHIFT_RATE_MIN,
+      CONFIG.DIFFICULTY.SHIFT_RATE_MAX,
+    );
+  }
+
+  private computeGenerationPressure(difficulty: DifficultyParams): number {
+    const gap = this.computeGapPressure(difficulty);
+    const obstacle = this.computeObstaclePressure(difficulty);
+    const shift = this.computeShiftPressure(difficulty);
+    const postSeconds = Math.max(0, difficulty.elapsedSeconds - CONFIG.DIFFICULTY.RAMP_DURATION);
+    const postBoost = clamp01(postSeconds / 300);
+    return clamp01(gap * 0.45 + obstacle * 0.35 + shift * 0.2 + postBoost * 0.12);
   }
 
   private randomInt(min: number, max: number, rng: () => number): number {

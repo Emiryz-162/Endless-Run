@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ChunkData, ObstacleType, PickupType, Surface } from '../types';
+import { ChunkData, ObstacleType, PickupType, Surface, TileData } from '../types';
 import { CONFIG } from '../config';
 
 const W = CONFIG.TUNNEL_HALF_WIDTH;
@@ -20,6 +20,16 @@ const GRASS_VARIANT_COUNT = 4;
 const MAX_GRASS_DECOR_PER_VARIANT = Math.ceil(MAX_GRASS_DECOR_PER_CHUNK / GRASS_VARIANT_COUNT);
 const MAX_PICKUPS_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK;
 const PICKUP_TYPE_COUNT = 4;
+const THORN_SIZE_SCALE = CONFIG.THORN_SIZE_SCALE;
+const THORN_MIN_WORLD_LENGTH = CONFIG.THORN_MIN_LENGTH_TILES * TW;
+const THORN_BASE_DIAMETER = Math.max(0.0001, CONFIG.THORN_MODEL_RADIUS * 2 * THORN_SIZE_SCALE);
+const THORN_LENGTH_SCALE = Math.max(1, THORN_MIN_WORLD_LENGTH / THORN_BASE_DIAMETER);
+const THORN_MIN_HIT_HALF_DEPTH = THORN_MIN_WORLD_LENGTH * 0.5;
+const THORN_VISUAL_RADIUS = CONFIG.THORN_MODEL_RADIUS * THORN_SIZE_SCALE;
+
+function tileCenterLateral(tileIndex: number): number {
+  return -W + TW * 0.5 + tileIndex * TW;
+}
 
 const PICKUP_ICON_COLORS = [
   0x59e6ff, // Shield
@@ -213,8 +223,8 @@ export class Chunk {
   private static treeHitRadius: number = TW * 0.28;
   private static treeHitHalfDepth: number = TW * 0.28;
   private static treeHitHeight: number = CONFIG.TREE_MODEL_HEIGHT;
-  private static thornHitRadius: number = CONFIG.THORN_MODEL_RADIUS;
-  private static thornHitHalfDepth: number = CONFIG.THORN_MODEL_RADIUS;
+  private static thornHitRadius: number = CONFIG.THORN_MODEL_RADIUS * THORN_SIZE_SCALE;
+  private static thornHitHalfDepth: number = THORN_MIN_HIT_HALF_DEPTH;
   private static readonly liveSlots = new Set<ObstacleSlot>();
   private static readonly liveChunks = new Set<Chunk>();
 
@@ -532,7 +542,16 @@ export class Chunk {
 
         if (tile.obstacleType >= 0 && obstacleSlotIdx < this.obstacleSlots.length) {
           const slot = this.obstacleSlots[obstacleSlotIdx++];
-          this.activateObstacleSlot(slot, surface, lateral, localZ, tile.obstacleType, obstacleSlotIdx);
+          this.activateObstacleSlot(
+            slot,
+            surface,
+            lateral,
+            localZ,
+            tile.obstacleType,
+            obstacleSlotIdx,
+            t,
+            surfData,
+          );
         }
       }
 
@@ -793,6 +812,7 @@ export class Chunk {
     const thornRoot = new THREE.Group();
     const thornBallRoot = new THREE.Group();
     const thornFallback = new THREE.Mesh(this.assets.thornFallbackGeo, this.assets.thornFallbackMat);
+    thornFallback.scale.set(THORN_SIZE_SCALE, THORN_SIZE_SCALE, THORN_SIZE_SCALE * THORN_LENGTH_SCALE);
     thornFallback.visible = true;
     thornBallRoot.add(thornFallback);
     const thornRevealMarker = new THREE.Mesh(this.assets.revealMarkerGeo, this.assets.revealMarkerMat);
@@ -873,6 +893,8 @@ export class Chunk {
     localZ: number,
     type: number,
     obstacleSlotIdx: number,
+    tileIndex: number,
+    surfaceRow: TileData[],
   ): void {
     slot.type = type;
     slot.surface = surface;
@@ -885,7 +907,7 @@ export class Chunk {
       slot.mushroomRoot.visible = false;
       slot.treeRoot.visible = false;
       slot.thornRoot.visible = true;
-      this.configureThornMotion(slot, obstacleSlotIdx);
+      this.configureThornMotion(slot, obstacleSlotIdx, tileIndex, surfaceRow);
       this.updateThornMotion(slot, 0);
       this.syncRevealMarkers(slot);
       return;
@@ -976,14 +998,38 @@ export class Chunk {
     slot.thornRevealAura.visible = show && slot.type === ObstacleType.THORN_BALL_RAIL;
   }
 
-  private configureThornMotion(slot: ObstacleSlot, obstacleSlotIdx: number): void {
+  private configureThornMotion(
+    slot: ObstacleSlot,
+    obstacleSlotIdx: number,
+    tileIndex: number,
+    surfaceRow: TileData[],
+  ): void {
     const seed = ((this.index + 1) * 2654435761 + obstacleSlotIdx * 1013904223) >>> 0;
     const phase01 = (seed & 1023) / 1023;
     const speed01 = ((seed >>> 10) & 1023) / 1023;
 
-    const maxHalfSpan = Math.max(0.22, (W - 0.35) - Math.abs(slot.centerLateral));
+    let left = tileIndex;
+    let right = tileIndex;
+
+    while (left > 0 && surfaceRow[left - 1]?.hasTile) {
+      left--;
+    }
+    while (right < surfaceRow.length - 1 && surfaceRow[right + 1]?.hasTile) {
+      right++;
+    }
+
+    const leftLateral = tileCenterLateral(left);
+    const rightLateral = tileCenterLateral(right);
+    slot.centerLateral = (leftLateral + rightLateral) * 0.5;
+    slot.currentLateral = slot.centerLateral;
+
+    const supportHalfSpan = Math.max(0.22, (rightLateral - leftLateral) * 0.5);
+    const tunnelHalfSpanLimit = Math.max(0.22, (W - 0.35) - Math.abs(slot.centerLateral));
+    const maxHalfSpan = Math.max(0.22, Math.min(supportHalfSpan, tunnelHalfSpanLimit));
     const targetHalfSpan = CONFIG.THORN_RAIL_HALF_SPAN_TILES * TW;
-    slot.halfSpan = Math.max(0.22, Math.min(targetHalfSpan, maxHalfSpan));
+    const minHalfSpanByTiles = Math.max(0, ((CONFIG.THORN_MIN_LENGTH_TILES - 1) * TW) * 0.5);
+    const requiredHalfSpan = Math.min(minHalfSpanByTiles, maxHalfSpan);
+    slot.halfSpan = Math.max(requiredHalfSpan, Math.min(targetHalfSpan, maxHalfSpan));
     slot.phase = phase01 * Math.PI * 2;
     slot.speed =
       CONFIG.THORN_MOVE_SPEED_MIN +
@@ -1025,9 +1071,9 @@ export class Chunk {
       slot.localZ,
       SLAB + CONFIG.THORN_BALL_HEIGHT,
     );
-    slot.thornRevealMarker.position.set(0, CONFIG.THORN_MODEL_RADIUS * 1.9, 0);
-    slot.thornRevealAura.position.set(0, CONFIG.THORN_MODEL_RADIUS * 0.95, 0);
-    slot.thornRevealAura.scale.set(0.82, 0.82, 0.82);
+    slot.thornRevealMarker.position.set(0, THORN_VISUAL_RADIUS * 1.9, 0);
+    slot.thornRevealAura.position.set(0, THORN_VISUAL_RADIUS * 0.95, 0);
+    slot.thornRevealAura.scale.set(1.08, 1.08, 1.08);
   }
 
   private placeTile(surface: Surface, lateral: number, localZ: number): void {
@@ -1240,8 +1286,14 @@ export class Chunk {
         this.bounds.getSize(this.size);
         const sourceDiameter = Math.max(this.size.x, this.size.y, this.size.z, 0.0001);
         this.thornScale = (CONFIG.THORN_MODEL_RADIUS * 2) / sourceDiameter;
-        Chunk.thornHitRadius = Math.max(0.12, (this.size.x * this.thornScale) * 0.5);
-        Chunk.thornHitHalfDepth = Math.max(0.12, (this.size.z * this.thornScale) * 0.5);
+        Chunk.thornHitRadius = Math.max(
+          CONFIG.THORN_LATERAL_HIT_RADIUS,
+          (this.size.x * this.thornScale) * 0.5 * THORN_SIZE_SCALE,
+        );
+        Chunk.thornHitHalfDepth = Math.max(
+          THORN_MIN_HIT_HALF_DEPTH,
+          (this.size.z * this.thornScale) * 0.5 * THORN_SIZE_SCALE * THORN_LENGTH_SCALE,
+        );
         this.syncModelsToSlots();
       },
       undefined,
@@ -1572,7 +1624,11 @@ export class Chunk {
 
     if (this.thornTemplate && slot.thornModel === null) {
       const clone = this.thornTemplate.clone(true);
-      clone.scale.setScalar(this.thornScale);
+      clone.scale.set(
+        this.thornScale * THORN_SIZE_SCALE,
+        this.thornScale * THORN_SIZE_SCALE,
+        this.thornScale * THORN_SIZE_SCALE * THORN_LENGTH_SCALE,
+      );
       this.bounds.setFromObject(clone);
       this.bounds.getCenter(this.center);
       clone.position.sub(this.center);
