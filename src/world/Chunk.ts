@@ -20,11 +20,12 @@ const MAX_PICKUPS_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK;
 const PICKUP_TYPE_COUNT = 4;
 
 const PICKUP_ICON_COLORS = [
-  0x8ee4ff, // Shield
-  0x78a9ff, // Slow Time
-  0xffea7a, // Obstacle Reveal
-  0xffb35c, // Mini Dash
+  0x59e6ff, // Shield
+  0x7e8dff, // Slow Time
+  0xffef72, // Obstacle Reveal
+  0xffa14c, // Mini Dash
 ] as const;
+const PICKUP_BASE_SCALE = [1.0, 0.98, 1.06, 1.02] as const;
 
 const PICKUP_MODEL_PATHS = [
   '/assets/models/iron_guard_shield_low_poly.glb',
@@ -718,11 +719,15 @@ export class Chunk {
 
     const lateral = -W + TW * 0.5 + slot.tileIndex * TW;
     const localZ = -CL / 2;
-    const bob = Math.sin(phase + slot.instanceIndex * 0.9) * CONFIG.PICKUPS.VISUAL_BOB_AMPLITUDE;
+    const bobWave = Math.sin(phase + slot.instanceIndex * 0.9);
+    const bob = bobWave * CONFIG.PICKUPS.VISUAL_BOB_AMPLITUDE;
     const inwardOffset = SLAB + CONFIG.PICKUPS.INWARD_OFFSET + bob;
+    const scalePulse = 1 + bobWave * 0.08;
+    const baseScale = PICKUP_BASE_SCALE[slot.type];
 
     this.placeSurfaceObject(this.pickupDummy, slot.surface, lateral, localZ, inwardOffset);
     this.pickupDummy.rotateY(phase + slot.instanceIndex * 0.37);
+    this.pickupDummy.scale.setScalar(baseScale * scalePulse);
     this.pickupDummy.updateMatrix();
 
     this.pickupInstances[slot.type].setMatrixAt(slot.instanceIndex, this.pickupDummy.matrix);

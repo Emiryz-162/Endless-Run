@@ -41,6 +41,7 @@ function shiftSurface(surface: Surface, direction: 1 | -1): Surface {
 }
 
 export class ChunkManager {
+  private static readonly RECENT_PICKUP_INIT = -9999;
   private readonly pool: ObjectPool<Chunk>;
   private readonly active: Chunk[] = [];
   private nextIndex = 0;
@@ -54,6 +55,12 @@ export class ChunkManager {
   private comfortPrimarySurface: Surface = Surface.FLOOR;
   private comfortPrimaryStreak = 0;
   private obstacleRevealEnabled = false;
+  private readonly pickupLastChunkByType: [number, number, number, number] = [
+    ChunkManager.RECENT_PICKUP_INIT,
+    ChunkManager.RECENT_PICKUP_INIT,
+    ChunkManager.RECENT_PICKUP_INIT,
+    ChunkManager.RECENT_PICKUP_INIT,
+  ];
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -177,6 +184,7 @@ export class ChunkManager {
     this.rotationCursorSurface = Surface.FLOOR;
     this.comfortPrimarySurface = Surface.FLOOR;
     this.comfortPrimaryStreak = 0;
+    this.resetPickupHistory();
     this.spawnInitialChunks();
   }
 
@@ -297,8 +305,9 @@ export class ChunkManager {
 
     this.applyObstacleLayout(surfaces, difficulty, rng, obstaclePlan);
     this.clearObstaclesOnSurface(surfaces, comfort.primary);
-    this.applyPickupLayout(surfaces, difficulty, rng, comfort.walkable);
+    this.applyPickupLayout(index, surfaces, difficulty, rng, comfort.walkable);
     this.ensureAtLeastOneGap(surfaces, rng);
+    this.sanitizeTileOccupancy(surfaces);
 
     this.lastPrimarySurface = primarySurface;
     this.lastLayoutKind = layoutKind;
@@ -714,6 +723,7 @@ export class ChunkManager {
   }
 
   private applyPickupLayout(
+    chunkIndex: number,
     surfaces: [TileData[], TileData[], TileData[], TileData[]],
     difficulty: DifficultyParams,
     rng: () => number,
@@ -727,6 +737,7 @@ export class ChunkManager {
       difficulty.level,
     );
     const maxPerChunk = CONFIG.PICKUPS.MAX_PER_CHUNK;
+    const usedTypesInChunk = new Set<PickupType>();
     let placed = 0;
 
     for (const surface of walkableSurfaces) {
@@ -740,26 +751,66 @@ export class ChunkManager {
         if (tile.pickupType >= 0) continue;
         if (rng() > chance) continue;
 
-        tile.pickupType = this.pickPickupType(rng);
+        const pickupType = this.pickPickupType(rng, chunkIndex, usedTypesInChunk);
+        if (pickupType === null) continue;
+        tile.pickupType = pickupType;
+        this.pickupLastChunkByType[pickupType] = chunkIndex;
+        usedTypesInChunk.add(pickupType);
         placed++;
       }
     }
   }
 
-  private pickPickupType(rng: () => number): PickupType {
+  private pickPickupType(
+    rng: () => number,
+    chunkIndex: number,
+    usedTypesInChunk: Set<PickupType>,
+  ): PickupType | null {
+    const candidates: Array<{ type: PickupType; weight: number }> = [];
     const wShield = CONFIG.PICKUPS.SHIELD_WEIGHT;
     const wSlow = CONFIG.PICKUPS.SLOW_TIME_WEIGHT;
     const wReveal = CONFIG.PICKUPS.REVEAL_WEIGHT;
     const wDash = CONFIG.PICKUPS.DASH_WEIGHT;
-    const total = wShield + wSlow + wReveal + wDash;
 
-    if (total <= 0) return PickupType.SHIELD;
+    if (
+      wShield > 0 &&
+      this.canSpawnPickupType(PickupType.SHIELD, chunkIndex, usedTypesInChunk)
+    ) {
+      candidates.push({ type: PickupType.SHIELD, weight: wShield });
+    }
+    if (
+      wSlow > 0 &&
+      this.canSpawnPickupType(PickupType.SLOW_TIME, chunkIndex, usedTypesInChunk)
+    ) {
+      candidates.push({ type: PickupType.SLOW_TIME, weight: wSlow });
+    }
+    if (
+      wReveal > 0 &&
+      this.canSpawnPickupType(PickupType.OBSTACLE_REVEAL, chunkIndex, usedTypesInChunk)
+    ) {
+      candidates.push({ type: PickupType.OBSTACLE_REVEAL, weight: wReveal });
+    }
+    if (
+      wDash > 0 &&
+      this.canSpawnPickupType(PickupType.MINI_DASH, chunkIndex, usedTypesInChunk)
+    ) {
+      candidates.push({ type: PickupType.MINI_DASH, weight: wDash });
+    }
 
-    const pick = rng() * total;
-    if (pick < wShield) return PickupType.SHIELD;
-    if (pick < wShield + wSlow) return PickupType.SLOW_TIME;
-    if (pick < wShield + wSlow + wReveal) return PickupType.OBSTACLE_REVEAL;
-    return PickupType.MINI_DASH;
+    if (candidates.length === 0) return null;
+
+    let total = 0;
+    for (const candidate of candidates) {
+      total += candidate.weight;
+    }
+    if (total <= 0) return null;
+
+    let pick = rng() * total;
+    for (const candidate of candidates) {
+      pick -= candidate.weight;
+      if (pick <= 0) return candidate.type;
+    }
+    return candidates[candidates.length - 1].type;
   }
 
   private ensureAtLeastOneGap(surfaces: [TileData[], TileData[], TileData[], TileData[]], rng: () => number): void {
@@ -774,6 +825,32 @@ export class ChunkManager {
     surfaces[targetSurface][idx].hasTile = false;
     surfaces[targetSurface][idx].obstacleType = -1;
     surfaces[targetSurface][idx].pickupType = -1;
+  }
+
+  private canSpawnPickupType(
+    pickupType: PickupType,
+    chunkIndex: number,
+    usedTypesInChunk: Set<PickupType>,
+  ): boolean {
+    if (usedTypesInChunk.has(pickupType)) return false;
+    const cooldown = CONFIG.PICKUPS.SAME_TYPE_CHUNK_COOLDOWN;
+    const lastChunkIndex = this.pickupLastChunkByType[pickupType];
+    return chunkIndex - lastChunkIndex > cooldown;
+  }
+
+  private sanitizeTileOccupancy(surfaces: [TileData[], TileData[], TileData[], TileData[]]): void {
+    for (let s = 0; s < 4; s++) {
+      for (const tile of surfaces[s]) {
+        if (!tile.hasTile) {
+          tile.obstacleType = -1;
+          tile.pickupType = -1;
+          continue;
+        }
+        if (tile.obstacleType >= 0) {
+          tile.pickupType = -1;
+        }
+      }
+    }
   }
 
   private pickPrimarySurface(rng: () => number, forceFloor: boolean): Surface {
@@ -881,5 +958,11 @@ export class ChunkManager {
   private randomInt(min: number, max: number, rng: () => number): number {
     if (max <= min) return min;
     return min + Math.floor(rng() * (max - min + 1));
+  }
+
+  private resetPickupHistory(): void {
+    for (let i = 0; i < this.pickupLastChunkByType.length; i++) {
+      this.pickupLastChunkByType[i] = ChunkManager.RECENT_PICKUP_INIT;
+    }
   }
 }
