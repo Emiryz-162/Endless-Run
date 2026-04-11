@@ -64,6 +64,14 @@ export class Game {
         this.settingsModal.open();
       },
     );
+    this.hud.setGameOverActions({
+      onRestart: () => this.restartFromGameOver(),
+      onMainMenu: () => this.returnToMenuFromGameOver(),
+      onSettings: () => {
+        this.settings.triggerHaptic('light');
+        this.settingsModal.open();
+      },
+    });
     this.audio      = new AudioManager(this.settings);
     this.perf       = new PerfSampler();
 
@@ -99,9 +107,7 @@ export class Game {
 
       case GamePhase.DEAD:
         if (input.restart || input.jump) {
-          this.settings.triggerHaptic('light');
-          this.audio.playRestart();
-          this.phase = GamePhase.RESTART;
+          this.restartFromGameOver();
         }
         break;
 
@@ -149,6 +155,20 @@ export class Game {
     this.menu.hide();
     this.camera.setMenuRig(false);
     this.phase = GamePhase.PLAYING;
+  }
+
+  private restartFromGameOver(): void {
+    this.settings.triggerHaptic('light');
+    this.audio.playRestart();
+    this.hud.hideOverlay();
+    this.phase = GamePhase.RESTART;
+  }
+
+  private returnToMenuFromGameOver(): void {
+    this.settings.triggerHaptic('light');
+    this.audio.playRestart();
+    this.reset();
+    this.enterMenu();
   }
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
@@ -245,7 +265,9 @@ export class Game {
     this.phase = GamePhase.DEAD;
     this.settings.triggerHaptic('error');
     this.audio.playGameOver();
-    this.hud.showGameOver(Math.floor(this.lastPlayerState.distanceTraveled));
+    const finalScore = Math.floor(this.lastPlayerState.distanceTraveled);
+    this.submitFinalScore(finalScore);
+    this.hud.showGameOver(finalScore);
   }
 
   private reset(): void {
@@ -359,6 +381,13 @@ export class Game {
     if (startedSurfaceShift) {
       this.settings.triggerHaptic('medium');
       this.audio.playSurfaceShift();
+    }
+  }
+
+  private submitFinalScore(score: number): void {
+    const w = window as Window & { submitScore?: (value: number) => void };
+    if (typeof w.submitScore === 'function') {
+      w.submitScore(score);
     }
   }
 }

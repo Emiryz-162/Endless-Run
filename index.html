@@ -81,11 +81,14 @@
         inset: 0;
         z-index: 26;
         pointer-events: none;
+        background:
+          radial-gradient(110% 70% at 50% 4%, rgba(255, 255, 255, 0.12), transparent 58%),
+          linear-gradient(to bottom, rgba(4, 8, 20, 0.12), rgba(4, 8, 20, 0.32));
       }
 
       #main-menu-logo {
         position: absolute;
-        top: calc(16px + env(safe-area-inset-top, 0px));
+        top: calc(var(--ui-top-safe) + env(safe-area-inset-top, 0px) + 8px);
         left: 50%;
         transform: translateX(-50%);
         color: #b8ff8c;
@@ -104,6 +107,26 @@
         background: none;
         border: 0;
         padding: 0;
+        animation: menu-logo-float 3.2s ease-in-out infinite;
+      }
+
+      #main-menu-subtitle {
+        position: absolute;
+        top: calc(var(--ui-top-safe) + env(safe-area-inset-top, 0px) + 118px);
+        left: 50%;
+        transform: translateX(-50%);
+        color: #d6ffe3;
+        font-size: clamp(14px, 3.8vw, 20px);
+        font-family: var(--font-ui);
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.34);
+      }
+
+      @keyframes menu-logo-float {
+        0% { transform: translateX(-50%) translateY(0); }
+        50% { transform: translateX(-50%) translateY(-6px); }
+        100% { transform: translateX(-50%) translateY(0); }
       }
 
       #main-menu-cta {
@@ -207,30 +230,85 @@
         position: absolute;
         top: 50%;
         left: 50%;
-        transform: translate(-50%, -50%);
+        transform: translate(-50%, -50%) scale(1);
+        width: min(400px, calc(100% - 24px));
         color: var(--ui-text);
-        background: var(--ui-panel-bg);
+        background: rgba(10, 20, 36, 0.9);
         border: 1px solid var(--ui-panel-border);
-        border-radius: 14px;
-        padding: 14px 18px;
+        border-radius: 16px;
+        padding: 16px;
         text-align: center;
-        pointer-events: none;
+        pointer-events: auto;
         text-shadow: 1px 1px 3px var(--ui-shadow);
         z-index: 22;
+        box-shadow: 0 18px 34px rgba(0, 0, 0, 0.38);
+      }
+
+      #overlay:not(.hidden) {
+        animation: overlay-pop 0.2s ease-out;
+      }
+
+      @keyframes overlay-pop {
+        from {
+          transform: translate(-50%, -50%) scale(0.96);
+          opacity: 0;
+        }
+        to {
+          transform: translate(-50%, -50%) scale(1);
+          opacity: 1;
+        }
       }
 
       #overlay h2 {
         font-size: 28px;
-        margin-bottom: 8px;
+        margin-bottom: 6px;
         font-family: var(--font-display);
         letter-spacing: 0.02em;
       }
 
-      #overlay p {
-        font-size: 16px;
+      #overlay-score {
+        font-size: 17px;
         color: var(--ui-muted-text);
         opacity: 0.95;
         font-family: var(--font-ui);
+        font-weight: 700;
+        margin-bottom: 12px;
+      }
+
+      .overlay-actions {
+        display: grid;
+        gap: 10px;
+      }
+
+      .overlay-button {
+        width: 100%;
+        border: 0;
+        border-radius: 12px;
+        font-family: var(--font-ui);
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        padding: 11px 12px;
+        cursor: pointer;
+        transition: transform 0.14s ease, filter 0.14s ease;
+      }
+
+      .overlay-button:active {
+        transform: translateY(2px) scale(0.996);
+      }
+
+      #overlay-restart {
+        background: linear-gradient(180deg, #78f060 0%, #35bb37 100%);
+        color: #103612;
+      }
+
+      #overlay-menu {
+        background: linear-gradient(180deg, #82d4ff 0%, #4b93ff 100%);
+        color: #082a4d;
+      }
+
+      #overlay-settings {
+        background: linear-gradient(180deg, #ffe28a 0%, #ffb64f 100%);
+        color: #5a2f05;
       }
 
       #settings-modal {
@@ -305,10 +383,14 @@
 
       @media (max-width: 640px) {
         #main-menu-logo {
-          top: calc(10px + env(safe-area-inset-top, 0px));
           -webkit-text-stroke-width: 2px;
           font-size: clamp(38px, 11.5vw, 74px);
           line-height: 1.04;
+        }
+
+        #main-menu-subtitle {
+          top: calc(var(--ui-top-safe) + env(safe-area-inset-top, 0px) + 86px);
+          font-size: clamp(13px, 4vw, 17px);
         }
 
         #main-menu-cta {
@@ -323,6 +405,7 @@
     <canvas id="game-canvas"></canvas>
     <section id="main-menu">
       <div id="main-menu-logo">Run 3 Endless</div>
+      <p id="main-menu-subtitle">Arcade endless tunnel run</p>
       <div id="main-menu-cta">
         <button id="main-menu-play" type="button">Play Run</button>
         <button id="main-menu-settings" type="button">Settings</button>
@@ -350,8 +433,13 @@
       <div id="hud-chunks">Active Chunks: 0</div>
     </div>
     <div id="overlay" class="hidden">
-      <h2 id="overlay-title">GAME OVER</h2>
-      <p id="overlay-sub">Press R or tap to restart</p>
+      <h2 id="overlay-title">Run Over</h2>
+      <p id="overlay-score">Distance: 0m</p>
+      <div class="overlay-actions">
+        <button id="overlay-restart" class="overlay-button" type="button">Play Again</button>
+        <button id="overlay-menu" class="overlay-button" type="button">Main Menu</button>
+        <button id="overlay-settings" class="overlay-button" type="button">Settings</button>
+      </div>
     </div>
     <div id="settings-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div id="settings-panel" tabindex="-1">
