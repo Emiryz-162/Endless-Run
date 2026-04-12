@@ -248,6 +248,7 @@ export class PlayerController {
       } else {
         this.alignToSurface(surface);
         this.gravitySurface = surface;
+        chunks.notifyGroundedTileContact(this.position.z, surface, lateralRaw);
         this.velocity.set(0, 0, 0);
       }
     }

@@ -965,8 +965,6 @@ export class Game {
     }
     this.emitMiniDashTrailBurst(simulationDt, state);
     const shieldVisible = this.isShieldVisible();
-    this.audio.setShieldLoopActive(this.shieldCharges > 0);
-    this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
     this.playerVisual.setShieldState(shieldVisible, state.obstacleGhostSeconds > 0);
 
     this.playMovementSfx(previousState, state);
@@ -1019,11 +1017,7 @@ export class Game {
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
     const previousState = this.lastPlayerState;
-    const wasSlowTimeActive = this.slowTimeTimer > 0;
     this.updatePickupTimers(dt);
-    if (wasSlowTimeActive && this.slowTimeTimer <= 0) {
-      this.audio.playSlowTimeEnd();
-    }
     const simulationDt = this.getSimulationDt(dt);
     this.difficulty.update(simulationDt);
     const diff = this.applyPickupDifficulty(this.difficulty.params);
@@ -1051,8 +1045,6 @@ export class Game {
     }
     this.emitMiniDashTrailBurst(simulationDt, state);
     const shieldVisible = this.isShieldVisible();
-    this.audio.setShieldLoopActive(this.shieldCharges > 0);
-    this.audio.setSlowTimeLoopActive(this.slowTimeTimer > 0);
     this.playerVisual.setShieldState(shieldVisible, state.obstacleGhostSeconds > 0);
     this.lastPlayerState = state;
 
@@ -1080,7 +1072,6 @@ export class Game {
     this.pauseMenu.close();
     this.hideRunTopButtons();
     this.clearActivePickupEffects();
-    this.audio.stopPickupLoops();
     this.playerVisual.setShieldState(false, false);
     this.deathSequenceTimer = 0;
     this.deathFallVelocity = 0;
@@ -1207,7 +1198,6 @@ export class Game {
     this.tutorial.hide();
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.playerVisual.setShieldState(false, false);
-    this.audio.stopPickupLoops();
     this.hud.reset();
     this.camera.snap(this.player.state);
   }
@@ -1331,11 +1321,6 @@ export class Game {
     const landed = !previous.isGrounded && current.isGrounded;
     if (landed) {
       this.audio.playLand();
-    }
-
-    const startedSurfaceShift = current.surfaceT + 0.0001 < previous.surfaceT;
-    if (startedSurfaceShift) {
-      this.audio.playSurfaceShift();
     }
   }
 

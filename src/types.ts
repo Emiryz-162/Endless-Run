@@ -22,6 +22,7 @@ export const enum ObstacleType {
   MUSHROOM = 0,
   THORN_BALL_RAIL = 1,
   TREE = 2,
+  SAND_COLLAPSE = 3,
 }
 
 export const enum PickupType {

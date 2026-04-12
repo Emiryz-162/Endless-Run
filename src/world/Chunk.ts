@@ -14,6 +14,7 @@ const TILE_VISUAL_THICKNESS = Math.max(CONFIG.TILE_VISUAL_THICKNESS, TILE_INNER_
 const MAX_OBSTACLES_PER_CHUNK = N * 4;
 const ENABLE_CHUNK_BACKDROP = false;
 const MAX_SOLID_TILES_PER_CHUNK = N * 4;
+const MAX_COLLAPSE_TILES_PER_CHUNK = N * 4;
 const MAX_GRASS_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.GRASS_PER_TILE;
 const MAX_FLOWER_DECOR_PER_CHUNK = MAX_SOLID_TILES_PER_CHUNK * CONFIG.DECORATION.FLOWERS_PER_TILE;
 const GRASS_VARIANT_COUNT = 4;
@@ -94,6 +95,7 @@ const MUSHROOM_FALLBACK_SPOTS = new THREE.Color(0xfff7e6);
 export interface ChunkSharedAssets {
   tileGeo: THREE.BoxGeometry;
   tileMats: THREE.MeshLambertMaterial[];
+  collapseTileMat: THREE.MeshLambertMaterial;
   backdropGeo: THREE.PlaneGeometry;
   backdropMats: THREE.MeshLambertMaterial[];
   mushroomFallbackGeo: THREE.CylinderGeometry;
@@ -188,6 +190,13 @@ interface PickupSlot {
   instanceIndex: number;
 }
 
+interface SandCollapseTileState {
+  surface: Surface;
+  tileIndex: number;
+  phase: 'fuse' | 'fall';
+  timer: number;
+}
+
 type UnknownRecord = Record<string, unknown>;
 interface FadeMaterialEntry {
   material: THREE.Material;
@@ -231,6 +240,7 @@ export class Chunk {
 
   readonly group: THREE.Group;
   readonly tileInstances: THREE.InstancedMesh[];
+  readonly collapseTileInstances: THREE.InstancedMesh;
   readonly backdropMeshes: THREE.Mesh[];
   readonly grassDecorInstances: THREE.InstancedMesh[];
   readonly flowerDecorInstances: THREE.InstancedMesh;
@@ -244,6 +254,7 @@ export class Chunk {
 
   private readonly obstacleSlots: ObstacleSlot[] = [];
   private readonly pickupSlots: PickupSlot[] = [];
+  private readonly sandCollapseStates: SandCollapseTileState[] = [];
   private readonly tileDummy = new THREE.Object3D();
   private readonly decorDummy = new THREE.Object3D();
   private readonly pickupDummy = new THREE.Object3D();
@@ -277,6 +288,19 @@ export class Chunk {
       this.group.add(mesh);
       this.tileInstances.push(mesh);
     }
+
+    this.collapseTileInstances = new THREE.InstancedMesh(
+      this.assets.tileGeo,
+      this.assets.collapseTileMat.clone(),
+      MAX_COLLAPSE_TILES_PER_CHUNK,
+    );
+    this.collapseTileInstances.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.collapseTileInstances.frustumCulled = false;
+    for (let i = 0; i < MAX_COLLAPSE_TILES_PER_CHUNK; i++) {
+      this.collapseTileInstances.setMatrixAt(i, this.tileHiddenMatrix);
+    }
+    this.collapseTileInstances.instanceMatrix.needsUpdate = true;
+    this.group.add(this.collapseTileInstances);
 
     if (ENABLE_CHUNK_BACKDROP) {
       for (let s = 0; s < 4; s++) {
@@ -381,6 +405,11 @@ export class Chunk {
       }
       instanced.instanceMatrix.needsUpdate = true;
     }
+    for (let i = 0; i < MAX_COLLAPSE_TILES_PER_CHUNK; i++) {
+      this.collapseTileInstances.setMatrixAt(i, this.tileHiddenMatrix);
+    }
+    this.collapseTileInstances.instanceMatrix.needsUpdate = true;
+    this.sandCollapseStates.length = 0;
 
     for (const grassMesh of this.grassDecorInstances) {
       grassMesh.count = 0;
@@ -419,6 +448,7 @@ export class Chunk {
 
     this.updateSpawnFade(dt);
     this.updateRevealPulse(elapsedTime);
+    this.updateSandCollapseStates(dt);
 
     for (const slot of this.obstacleSlots) {
       if (slot.type !== ObstacleType.THORN_BALL_RAIL) continue;
@@ -426,6 +456,26 @@ export class Chunk {
     }
 
     this.updatePickupBobbing(elapsedTime);
+  }
+
+  armSandTile(surface: Surface, tileIndex: number): void {
+    if (!this.isActive || !this.data) return;
+    const row = this.data.surfaces[surface];
+    const tile = row?.[tileIndex];
+    if (!tile || !tile.hasTile) return;
+    if (tile.obstacleType !== ObstacleType.SAND_COLLAPSE) return;
+
+    const alreadyArmed = this.sandCollapseStates.some(
+      (entry) => entry.surface === surface && entry.tileIndex === tileIndex,
+    );
+    if (alreadyArmed) return;
+
+    this.sandCollapseStates.push({
+      surface,
+      tileIndex,
+      phase: 'fuse',
+      timer: CONFIG.SAND_COLLAPSE_FUSE_SECONDS,
+    });
   }
 
   private updateRevealPulse(elapsedTime: number): void {
@@ -447,6 +497,66 @@ export class Chunk {
       CONFIG.PICKUPS.REVEAL_AURA_OPACITY_MAX,
       pulseB,
     );
+  }
+
+  private updateSandCollapseStates(dt: number): void {
+    if (this.sandCollapseStates.length === 0) return;
+
+    const fallDuration = Math.max(0.001, CONFIG.SAND_COLLAPSE_FALL_DURATION_SECONDS);
+
+    for (let i = this.sandCollapseStates.length - 1; i >= 0; i--) {
+      const entry = this.sandCollapseStates[i];
+      entry.timer -= dt;
+
+      if (entry.phase === 'fuse') {
+        if (entry.timer > 0) continue;
+        entry.phase = 'fall';
+        entry.timer = fallDuration;
+      }
+
+      const t = 1 - Math.max(0, entry.timer) / fallDuration;
+      this.writeCollapsingSandTile(entry.surface, entry.tileIndex, t);
+
+      if (entry.timer > 0) continue;
+      const tile = this.data?.surfaces[entry.surface]?.[entry.tileIndex];
+      if (tile) {
+        tile.hasTile = false;
+        tile.obstacleType = -1;
+        tile.pickupType = -1;
+      }
+      this.hideTile(entry.surface, entry.tileIndex);
+      this.sandCollapseStates.splice(i, 1);
+    }
+  }
+
+  private writeCollapsingSandTile(surface: Surface, tileIndex: number, t: number): void {
+    const clampedT = THREE.MathUtils.clamp(t, 0, 1);
+    const eased = clampedT * clampedT;
+    const lateral = tileCenterLateral(tileIndex);
+    const localZ = -CL * 0.5;
+    this.placeTile(surface, lateral, localZ);
+
+    const drop = CONFIG.SAND_COLLAPSE_FALL_DISTANCE * eased;
+    if (surface === Surface.FLOOR) {
+      this.tileDummy.position.y -= drop;
+    } else if (surface === Surface.RIGHT) {
+      this.tileDummy.position.x += drop;
+    } else if (surface === Surface.CEILING) {
+      this.tileDummy.position.y += drop;
+    } else {
+      this.tileDummy.position.x -= drop;
+    }
+
+    this.tileDummy.updateMatrix();
+    const collapseIndex = this.collapseInstanceIndex(surface, tileIndex);
+    this.collapseTileInstances.setMatrixAt(collapseIndex, this.tileDummy.matrix);
+    this.collapseTileInstances.instanceMatrix.needsUpdate = true;
+  }
+
+  private hideTile(surface: Surface, tileIndex: number): void {
+    const collapseIndex = this.collapseInstanceIndex(surface, tileIndex);
+    this.collapseTileInstances.setMatrixAt(collapseIndex, this.tileHiddenMatrix);
+    this.collapseTileInstances.instanceMatrix.needsUpdate = true;
   }
 
   private updateSpawnFade(dt: number): void {
@@ -518,6 +628,7 @@ export class Chunk {
 
     let obstacleSlotIdx = 0;
     this.pickupSlots.length = 0;
+    this.sandCollapseStates.length = 0;
 
     for (let s = 0; s < 4; s++) {
       const surface = s as Surface;
@@ -526,16 +637,24 @@ export class Chunk {
 
       for (let t = 0; t < N; t++) {
         const tile = surfData[t];
+        const collapseInstanceIndex = this.collapseInstanceIndex(surface, t);
 
         if (!tile.hasTile) {
           instanced.setMatrixAt(t, this.tileHiddenMatrix);
+          this.collapseTileInstances.setMatrixAt(collapseInstanceIndex, this.tileHiddenMatrix);
           continue;
         }
 
         const lateral = -W + TW * 0.5 + t * TW;
         const localZ = -CL / 2;
         this.placeTile(surface, lateral, localZ);
-        instanced.setMatrixAt(t, this.tileDummy.matrix);
+        if (tile.obstacleType === ObstacleType.SAND_COLLAPSE) {
+          instanced.setMatrixAt(t, this.tileHiddenMatrix);
+          this.collapseTileInstances.setMatrixAt(collapseInstanceIndex, this.tileDummy.matrix);
+        } else {
+          instanced.setMatrixAt(t, this.tileDummy.matrix);
+          this.collapseTileInstances.setMatrixAt(collapseInstanceIndex, this.tileHiddenMatrix);
+        }
 
         if (tile.pickupType >= 0 && this.pickupSlots.length < MAX_PICKUPS_PER_CHUNK) {
           this.pickupSlots.push({
@@ -546,7 +665,11 @@ export class Chunk {
           });
         }
 
-        if (tile.obstacleType >= 0 && obstacleSlotIdx < this.obstacleSlots.length) {
+        if (
+          tile.obstacleType >= 0 &&
+          tile.obstacleType !== ObstacleType.SAND_COLLAPSE &&
+          obstacleSlotIdx < this.obstacleSlots.length
+        ) {
           const slot = this.obstacleSlots[obstacleSlotIdx++];
           this.activateObstacleSlot(
             slot,
@@ -563,6 +686,7 @@ export class Chunk {
 
       instanced.instanceMatrix.needsUpdate = true;
     }
+    this.collapseTileInstances.instanceMatrix.needsUpdate = true;
 
     for (let i = obstacleSlotIdx; i < this.obstacleSlots.length; i++) {
       this.clearObstacleSlot(this.obstacleSlots[i]);
@@ -587,6 +711,7 @@ export class Chunk {
         const surfaceRow = this.data.surfaces[s];
         for (let t = 0; t < N; t++) {
           if (!surfaceRow[t].hasTile) continue;
+          if (surfaceRow[t].obstacleType === ObstacleType.SAND_COLLAPSE) continue;
           const lateral = -W + TW * 0.5 + t * TW;
           this.scatterDecorationsOnTile(surface, lateral, localZ, s, t);
         }
@@ -1129,6 +1254,10 @@ export class Chunk {
     slot.thornRevealAura.scale.set(1.08, 1.08, 1.08);
   }
 
+  private collapseInstanceIndex(surface: Surface, tileIndex: number): number {
+    return surface * N + tileIndex;
+  }
+
   private placeTile(surface: Surface, lateral: number, localZ: number): void {
     this.tileDummy.scale.set(1, 1, 1);
     const halfThickness = TILE_VISUAL_THICKNESS * 0.5;
@@ -1226,6 +1355,7 @@ export class Chunk {
     for (const mesh of this.tileInstances) {
       this.collectFadeMaterials(mesh.material, seen);
     }
+    this.collectFadeMaterials(this.collapseTileInstances.material, seen);
     for (const mesh of this.backdropMeshes) {
       this.collectFadeMaterials(mesh.material, seen);
     }
@@ -1769,7 +1899,10 @@ export class Chunk {
 
   static createSharedAssets(): ChunkSharedAssets {
     const tileGeo = new THREE.BoxGeometry(TW, TILE_VISUAL_THICKNESS, CL);
-    const tileMats = TILE_COLORS.map((color) => new THREE.MeshLambertMaterial({ color }));
+    const tileMats = TILE_COLORS.map(
+      (color) => new THREE.MeshLambertMaterial({ color }),
+    );
+    const collapseTileMat = new THREE.MeshLambertMaterial({ color: CONFIG.COLOR.SAND_TILE });
 
     const backdropGeo = new THREE.PlaneGeometry(W * 2, CL);
     const backdropMats = BACKDROP_COLORS.map(
@@ -1867,6 +2000,7 @@ export class Chunk {
     return {
       tileGeo,
       tileMats,
+      collapseTileMat,
       backdropGeo,
       backdropMats,
       mushroomFallbackGeo,

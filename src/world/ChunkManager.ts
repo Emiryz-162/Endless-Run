@@ -136,6 +136,22 @@ export class ChunkManager {
     return surfaceData[lateralIdx] ?? null;
   }
 
+  notifyGroundedTileContact(worldZ: number, surface: Surface, lateralOffset: number): void {
+    const chunk = this.getChunkAt(worldZ);
+    if (!chunk || !chunk.data) return;
+
+    const halfWidth = CONFIG.TUNNEL_HALF_WIDTH;
+    if (lateralOffset < -halfWidth || lateralOffset > halfWidth) return;
+
+    const lateralNorm = (lateralOffset + halfWidth) / (halfWidth * 2);
+    const lateralIdx = Math.max(0, Math.min(N - 1, Math.floor(lateralNorm * N)));
+    const tile = chunk.data.surfaces[surface]?.[lateralIdx];
+    if (!tile || !tile.hasTile) return;
+    if (tile.obstacleType !== ObstacleType.SAND_COLLAPSE) return;
+
+    chunk.armSandTile(surface, lateralIdx);
+  }
+
   checkObstacleHit(worldZ: number, surface: Surface, lateral: number, heightAboveSurface: number): boolean {
     if (!CONFIG.ENABLE_OBSTACLES) return false;
 
@@ -401,8 +417,9 @@ export class ChunkManager {
 
     this.applyObstacleLayout(surfaces, difficulty, rng, obstaclePlan);
     this.clearObstaclesOnSurface(surfaces, comfort.primary);
-    this.applyPickupLayout(index, surfaces, difficulty, rng, comfort.walkable);
     this.ensureAtLeastOneGap(surfaces, rng);
+    this.placeGapCollapseTiles(surfaces, rng);
+    this.applyPickupLayout(index, surfaces, difficulty, rng, comfort.walkable);
     this.sanitizeTileOccupancy(surfaces);
 
     this.lastPrimarySurface = primarySurface;
@@ -457,8 +474,9 @@ export class ChunkManager {
       this.applyAggressiveGaps(surfaces[surface], offRouteGap, rng);
     }
 
-    this.applyPickupLayout(index, surfaces, difficulty, rng, walkable);
     this.ensureAtLeastOneGap(surfaces, rng);
+    this.placeGapCollapseTiles(surfaces, rng);
+    this.applyPickupLayout(index, surfaces, difficulty, rng, walkable);
     this.sanitizeTileOccupancy(surfaces);
     this.lastPrimarySurface = primary;
     this.lastLayoutKind = 'breather';
@@ -523,8 +541,9 @@ export class ChunkManager {
     if (walkable.length > 2) {
       this.clearObstaclesOnSurface(surfaces, walkable[2]);
     }
-    this.applyPickupLayout(index, surfaces, difficulty, rng, walkable);
     this.ensureAtLeastOneGap(surfaces, rng);
+    this.placeGapCollapseTiles(surfaces, rng);
+    this.applyPickupLayout(index, surfaces, difficulty, rng, walkable);
     this.sanitizeTileOccupancy(surfaces);
 
     this.comfortPrimarySurface = primary;
@@ -1095,7 +1114,7 @@ export class ChunkManager {
 
         const tile = row[i];
         if (!tile.hasTile) continue;
-        if (tile.obstacleType >= 0) continue;
+        if (tile.obstacleType >= 0 && tile.obstacleType !== ObstacleType.SAND_COLLAPSE) continue;
         if (tile.pickupType >= 0) continue;
         if (!this.canPlacePickupOnTile(
           surfaces,
@@ -1153,7 +1172,7 @@ export class ChunkManager {
     const obstacleStart = Math.max(0, tileIndex - obstacleGapTiles);
     const obstacleEnd = Math.min(row.length - 1, tileIndex + obstacleGapTiles);
     for (let i = obstacleStart; i <= obstacleEnd; i++) {
-      if (row[i].obstacleType >= 0) return false;
+      if (row[i].obstacleType >= 0 && row[i].obstacleType !== ObstacleType.SAND_COLLAPSE) return false;
     }
 
     const pickupStart = Math.max(0, tileIndex - pickupGapTiles);
@@ -1250,10 +1269,49 @@ export class ChunkManager {
           tile.pickupType = -1;
           continue;
         }
-        if (tile.obstacleType >= 0) {
+        if (tile.obstacleType >= 0 && tile.obstacleType !== ObstacleType.SAND_COLLAPSE) {
           tile.pickupType = -1;
         }
       }
+    }
+  }
+
+  private placeGapCollapseTiles(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    rng: () => number,
+  ): void {
+    const spawnChance = clamp01(CONFIG.GENERATION.GAP_COLLAPSE_TILE_CHANCE);
+    if (spawnChance <= 0) return;
+
+    const gapCandidates: Array<{ surface: Surface; tileIndex: number }> = [];
+    for (let s = 0; s < 4; s++) {
+      for (let i = 0; i < N; i++) {
+        if (surfaces[s][i].hasTile) continue;
+        gapCandidates.push({ surface: s as Surface, tileIndex: i });
+      }
+    }
+    if (gapCandidates.length === 0) return;
+
+    // Shuffle to avoid directional bias from traversal order.
+    for (let i = gapCandidates.length - 1; i > 0; i--) {
+      const swapIndex = this.randomInt(0, i, rng);
+      const tmp = gapCandidates[i];
+      gapCandidates[i] = gapCandidates[swapIndex];
+      gapCandidates[swapIndex] = tmp;
+    }
+
+    let remainingGaps = gapCandidates.length;
+    for (const candidate of gapCandidates) {
+      // Keep at least one true gap in the chunk.
+      if (remainingGaps <= 1) break;
+      if (rng() > spawnChance) continue;
+
+      const tile = surfaces[candidate.surface][candidate.tileIndex];
+      if (tile.hasTile) continue;
+      tile.hasTile = true;
+      tile.obstacleType = ObstacleType.SAND_COLLAPSE;
+      tile.pickupType = -1;
+      remainingGaps--;
     }
   }
 
