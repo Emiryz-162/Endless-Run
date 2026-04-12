@@ -16,6 +16,14 @@ export class CollisionSystem {
     return tile !== null && tile.hasTile;
   }
 
+  private isSolidTileIndex(chunks: ChunkManager, z: number, surface: Surface, index: number): boolean {
+    if (index < 0 || index >= CONFIG.TILES_PER_CHUNK) return false;
+    const halfWidth = CONFIG.TUNNEL_HALF_WIDTH;
+    const tileWidth = (halfWidth * 2) / CONFIG.TILES_PER_CHUNK;
+    const sampleLateral = -halfWidth + tileWidth * (index + 0.5);
+    return this.hasSolidTile(chunks, z, surface, sampleLateral);
+  }
+
   resolveSolidPenetration(
     chunks: ChunkManager,
     position: THREE.Vector3,
@@ -66,6 +74,44 @@ export class CollisionSystem {
       } else if (wasOutside && normalVelocity > 0) {
         velocity.x -= normal.x * normalVelocity;
         velocity.y -= normal.y * normalVelocity;
+      }
+
+      // Exposed tile side faces: collide only where a solid tile meets a gap.
+      // Internal seams between two solid neighboring tiles stay non-colliding.
+      const lateralAxis = SurfaceSystem.lateralAxis(surface);
+      const previousLateral = SurfaceSystem.lateralFromWorld(surface, previousPosition.x, previousPosition.y);
+      let lateralNow = SurfaceSystem.lateralFromWorld(surface, position.x, position.y);
+      const normalNow = SurfaceSystem.distanceToSurface(surface, position.x, position.y);
+      if (normalNow <= outerTargetDistance || normalNow >= innerTargetDistance) continue;
+
+      const halfWidth = CONFIG.TUNNEL_HALF_WIDTH;
+      const tileWidth = (halfWidth * 2) / CONFIG.TILES_PER_CHUNK;
+
+      for (let boundaryIndex = 0; boundaryIndex <= CONFIG.TILES_PER_CHUNK; boundaryIndex++) {
+        const boundary = -halfWidth + boundaryIndex * tileWidth;
+        const leftSolid = this.isSolidTileIndex(chunks, z, surface, boundaryIndex - 1);
+        const rightSolid = this.isSolidTileIndex(chunks, z, surface, boundaryIndex);
+        if (leftSolid === rightSolid) continue;
+
+        const boundaryDelta = lateralNow - boundary;
+        if (Math.abs(boundaryDelta) >= radius) continue;
+
+        const sideSign = previousLateral >= boundary ? 1 : -1;
+        const targetLateral = boundary + sideSign * radius;
+        const rawLateralCorrection = targetLateral - lateralNow;
+        const lateralCorrection = Math.max(
+          -CONFIG.MAX_SURFACE_RESOLVE_PENETRATION,
+          Math.min(CONFIG.MAX_SURFACE_RESOLVE_PENETRATION, rawLateralCorrection),
+        );
+        position.x += lateralAxis.x * lateralCorrection;
+        position.y += lateralAxis.y * lateralCorrection;
+        lateralNow += lateralCorrection;
+
+        // Prevent immediate re-entry into the side wall.
+        const lateralVelocity = velocity.x * lateralAxis.x + velocity.y * lateralAxis.y;
+        velocity.x -= lateralAxis.x * lateralVelocity;
+        velocity.y -= lateralAxis.y * lateralVelocity;
+        break;
       }
     }
   }

@@ -267,7 +267,42 @@ export class PlayerController {
 
       if (landed) {
         this.landOnSurface(this.landingContact.surface);
+        return;
       }
+
+      // Fallback for "last-moment save" cases:
+      // crossing-based landing can miss when penetration resolution already
+      // snapped the capsule close to the surface in the same frame.
+      const fallbackSurface = this.gravitySurface;
+      const fallbackLateral = SurfaceSystem.lateralFromWorld(
+        fallbackSurface,
+        this.position.x,
+        this.position.y,
+      );
+      if (!this.collision.hasSolidTile(chunks, this.position.z, fallbackSurface, fallbackLateral)) {
+        return;
+      }
+
+      const fallbackDistance = SurfaceSystem.distanceToSurface(
+        fallbackSurface,
+        this.position.x,
+        this.position.y,
+      );
+      const withinFallbackBand =
+        fallbackDistance <= CONFIG.PLAYER_COLLIDER_RADIUS + CONFIG.GROUND_SNAP_DISTANCE &&
+        fallbackDistance >= CONFIG.PLAYER_COLLIDER_RADIUS - CONFIG.MAX_LANDING_PENETRATION;
+      if (!withinFallbackBand) {
+        return;
+      }
+
+      const fallbackNormal = SurfaceSystem.inwardNormal(fallbackSurface);
+      const fallbackNormalVelocity =
+        this.velocity.x * fallbackNormal.x + this.velocity.y * fallbackNormal.y;
+      if (fallbackNormalVelocity > CONFIG.LANDING_SEPARATION_SPEED_MAX) {
+        return;
+      }
+
+      this.landOnSurface(fallbackSurface);
     }
   }
 
