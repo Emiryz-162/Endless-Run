@@ -19,25 +19,51 @@ export class CollisionSystem {
   resolveSolidPenetration(
     chunks: ChunkManager,
     position: THREE.Vector3,
+    previousPosition: THREE.Vector3,
     velocity: THREE.Vector3,
     z: number,
     radius: number,
+    constrainedSurface: Surface | null = null,
   ): void {
+    const slabThickness = CONFIG.TILE_VISUAL_THICKNESS;
+    const slabMidDistance = -slabThickness * 0.5;
+    const innerTargetDistance = radius;
+    const outerTargetDistance = -slabThickness - radius;
+
     for (let s = 0; s < 4; s++) {
       const surface = s as Surface;
+      if (constrainedSurface !== null && surface !== constrainedSurface) continue;
       const lateral = SurfaceSystem.lateralFromWorld(surface, position.x, position.y);
       if (!this.hasSolidTile(chunks, z, surface, lateral)) continue;
 
       const distance = SurfaceSystem.distanceToSurface(surface, position.x, position.y);
-      if (distance >= radius) continue;
+      const previousDistance = SurfaceSystem.distanceToSurface(
+        surface,
+        previousPosition.x,
+        previousPosition.y,
+      );
 
-      const correction = radius - distance;
+      // Finite-thickness slab collision:
+      // no influence outside the slab plus collider radius margins.
+      if (distance >= innerTargetDistance) continue;
+      if (distance <= outerTargetDistance) continue;
+
+      const wasOutside = previousDistance < slabMidDistance;
+      const targetDistance = wasOutside ? outerTargetDistance : innerTargetDistance;
+      const rawCorrection = targetDistance - distance;
+      const correction = Math.max(
+        -CONFIG.MAX_SURFACE_RESOLVE_PENETRATION,
+        Math.min(CONFIG.MAX_SURFACE_RESOLVE_PENETRATION, rawCorrection),
+      );
       const normal = SurfaceSystem.inwardNormal(surface);
       position.x += normal.x * correction;
       position.y += normal.y * correction;
 
       const normalVelocity = velocity.x * normal.x + velocity.y * normal.y;
-      if (normalVelocity < 0) {
+      if (!wasOutside && normalVelocity < 0) {
+        velocity.x -= normal.x * normalVelocity;
+        velocity.y -= normal.y * normalVelocity;
+      } else if (wasOutside && normalVelocity > 0) {
         velocity.x -= normal.x * normalVelocity;
         velocity.y -= normal.y * normalVelocity;
       }

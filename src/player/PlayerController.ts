@@ -64,9 +64,11 @@ export class PlayerController {
     this.collision.resolveSolidPenetration(
       chunks,
       this.position,
+      this.previousPosition,
       this.velocity,
       this.position.z,
       CONFIG.PLAYER_COLLIDER_RADIUS,
+      this.isGrounded ? this.supportSurface : null,
     );
 
     this.updateSupportState(input, chunks);
@@ -234,9 +236,6 @@ export class PlayerController {
       if (this.tryEdgeSwitch(input, chunks, lateralRaw)) {
         return;
       }
-      if (this.tryContactSurfaceSwitch(chunks)) {
-        return;
-      }
 
       const hasSupport = this.collision.hasSolidTile(chunks, this.position.z, surface, lateralRaw);
       const supportDistance = SurfaceSystem.distanceToSurface(surface, this.position.x, this.position.y);
@@ -263,7 +262,7 @@ export class PlayerController {
         CONFIG.PLAYER_COLLIDER_RADIUS,
         this.gravitySurface,
         this.landingContact,
-        false,
+        true,
       );
 
       if (landed) {
@@ -289,44 +288,6 @@ export class PlayerController {
     return false;
   }
 
-  private tryContactSurfaceSwitch(chunks: ChunkManager): boolean {
-    const sourceSurface = this.supportSurface;
-    if (sourceSurface === null) return false;
-
-    const candidates: [Surface, Surface] = [
-      SurfaceSystem.shift(sourceSurface, 1),
-      SurfaceSystem.shift(sourceSurface, -1),
-    ];
-
-    let bestSurface: Surface | null = null;
-    let bestDistance = Number.POSITIVE_INFINITY;
-
-    for (const targetSurface of candidates) {
-      const targetLateral = SurfaceSystem.clampLateral(
-        SurfaceSystem.lateralFromWorld(targetSurface, this.position.x, this.position.y),
-        CONFIG.PLAYER_COLLIDER_RADIUS,
-      );
-
-      if (!this.collision.hasSolidTile(chunks, this.position.z, targetSurface, targetLateral)) {
-        continue;
-      }
-
-      const targetDistance = SurfaceSystem.distanceToSurface(targetSurface, this.position.x, this.position.y);
-      if (targetDistance > CONFIG.PLAYER_COLLIDER_RADIUS + CONFIG.SURFACE_SWITCH_CONTACT_TOLERANCE) {
-        continue;
-      }
-
-      if (targetDistance < bestDistance) {
-        bestDistance = targetDistance;
-        bestSurface = targetSurface;
-      }
-    }
-
-    if (bestSurface === null) return false;
-    this.landOnSurface(bestSurface);
-    return true;
-  }
-
   private trySwitchDirection(direction: 1 | -1, chunks: ChunkManager): boolean {
     const sourceSurface = this.supportSurface;
     if (sourceSurface === null) return false;
@@ -338,6 +299,9 @@ export class PlayerController {
     );
 
     const distance = SurfaceSystem.distanceToSurface(targetSurface, this.position.x, this.position.y);
+    if (distance < -CONFIG.MAX_LANDING_PENETRATION) {
+      return false;
+    }
     if (distance > CONFIG.PLAYER_COLLIDER_RADIUS + CONFIG.SURFACE_SWITCH_CONTACT_TOLERANCE) {
       return false;
     }
