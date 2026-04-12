@@ -593,11 +593,10 @@ export class ChunkManager {
       index >= this.tutorialPickupStartChunk &&
       index <= this.tutorialPickupEndChunk
     ) {
-      for (let s = 0; s < 4; s++) {
-        const tile = surfaces[s as Surface][center];
-        tile.obstacleType = -1;
-        tile.pickupType = this.tutorialPickupType;
-      }
+      const tutorialPickupSurface = Surface.FLOOR;
+      const tile = surfaces[tutorialPickupSurface][center];
+      tile.obstacleType = -1;
+      tile.pickupType = this.tutorialPickupType;
     }
 
     this.sanitizeTileOccupancy(surfaces);
