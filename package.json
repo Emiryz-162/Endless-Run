@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "check:audio": "node scripts/check-audio-assets.mjs",
-    "build": "npm run check:audio && tsc && vite build",
+    "check:html": "node scripts/check-index-html.mjs",
+    "build": "npm run check:audio && npm run check:html && tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

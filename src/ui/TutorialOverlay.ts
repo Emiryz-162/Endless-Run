@@ -104,6 +104,16 @@ export class TutorialOverlay {
   }
 
   private applyZones(zones?: Partial<TutorialZoneState>): void {
+    const showTouchZones = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(pointer: coarse)').matches
+      : false;
+    if (!showTouchZones) {
+      this.zoneLeft.classList.add('hidden');
+      this.zoneCenter.classList.add('hidden');
+      this.zoneRight.classList.add('hidden');
+      return;
+    }
+
     const state: TutorialZoneState = {
       left: zones?.left ?? false,
       center: zones?.center ?? false,

@@ -29,6 +29,7 @@ export class SpeedLinesOverlay {
   private spawnAccumulator = 0;
   private qualityDensity = 1;
   private dprCap = 1.5;
+  private rngState = 0x9e3779b9;
 
   constructor() {
     this.canvas = requireElement<HTMLCanvasElement>('speed-lines');
@@ -123,7 +124,7 @@ export class SpeedLinesOverlay {
     const maxRadius = this.maxRadius();
 
     slot.active = true;
-    slot.angle = Math.random() * Math.PI * 2;
+    slot.angle = this.nextRandom() * Math.PI * 2;
     slot.radius = maxRadius * this.randomRange(
       CONFIG.EFFECTS.SPEED_LINES_EDGE_SPAWN_MIN_RATIO,
       CONFIG.EFFECTS.SPEED_LINES_EDGE_SPAWN_MAX_RATIO,
@@ -185,7 +186,17 @@ export class SpeedLinesOverlay {
   }
 
   private randomRange(min: number, max: number): number {
-    return min + (max - min) * Math.random();
+    return min + (max - min) * this.nextRandom();
+  }
+
+  private nextRandom(): number {
+    // Xorshift32 PRNG keeps spawn randomness deterministic and avoids Math.random in frame-time paths.
+    let x = this.rngState | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.rngState = x | 0;
+    return ((this.rngState >>> 0) / 0xffffffff);
   }
 
   setGraphicsQuality(density: number, dprCap: number): void {
