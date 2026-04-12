@@ -3,7 +3,6 @@ import { GameSettings, GameSettingsState, GraphicsQuality } from '../settings/Ga
 interface SettingsModalCallbacks {
   onOpen?: () => void;
   onClose?: () => void;
-  onMainMenu?: () => void;
 }
 
 function requireElement<T extends HTMLElement>(id: string): T {
@@ -19,7 +18,6 @@ export class SettingsModal {
   private readonly panel: HTMLElement;
   private readonly openButton: HTMLButtonElement;
   private readonly closeButton: HTMLButtonElement;
-  private readonly mainMenuButton: HTMLButtonElement;
   private readonly musicToggle: HTMLInputElement;
   private readonly fxToggle: HTMLInputElement;
   private readonly hapticsToggle: HTMLInputElement;
@@ -35,7 +33,6 @@ export class SettingsModal {
     this.panel = requireElement<HTMLElement>('settings-panel');
     this.openButton = requireElement<HTMLButtonElement>('settings-button');
     this.closeButton = requireElement<HTMLButtonElement>('settings-close');
-    this.mainMenuButton = requireElement<HTMLButtonElement>('settings-main-menu');
     this.musicToggle = requireElement<HTMLInputElement>('settings-music');
     this.fxToggle = requireElement<HTMLInputElement>('settings-fx');
     this.hapticsToggle = requireElement<HTMLInputElement>('settings-haptics');
@@ -66,6 +63,8 @@ export class SettingsModal {
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (this.root.classList.contains('hidden')) return;
+      event.preventDefault();
+      event.stopPropagation();
       this.close();
     });
 
@@ -89,11 +88,6 @@ export class SettingsModal {
       this.settings.setGraphicsQuality(this.graphicsSelect.value as GraphicsQuality);
     });
 
-    this.mainMenuButton.addEventListener('click', () => {
-      this.onUiClick();
-      this.close();
-      this.callbacks.onMainMenu?.();
-    });
   }
 
   private sync(state: GameSettingsState): void {

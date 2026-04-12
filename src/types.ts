@@ -103,6 +103,7 @@ export interface InputFrame {
   moveRight:    boolean;
   jump:         boolean;
   restart:      boolean;   // R key
+  pause:        boolean;   // Escape key (one-shot)
 }
 
 export type PlayerCharacterId = 'rabbit' | 'raccoon' | 'dog';

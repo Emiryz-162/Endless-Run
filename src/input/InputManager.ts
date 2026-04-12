@@ -16,11 +16,14 @@ interface TouchTrack {
 // - Hold left/right thirds for continuous lateral movement.
 // - Tap center third to jump.
 // - Swipe up anywhere to jump.
+// Keyboard behavior:
+// - Escape emits one-shot pause intent.
 export class InputManager {
   private readonly keys: Set<string> = new Set();
 
   private readonly activeTouches: Map<number, TouchTrack> = new Map();
   private touchJumpQueued = false;
+  private pauseQueued = false;
   private touchLeftHeld = false;
   private touchRightHeld = false;
 
@@ -29,6 +32,15 @@ export class InputManager {
 
   constructor() {
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        if (e.repeat) {
+          e.preventDefault();
+          return;
+        }
+        this.pauseQueued = true;
+        e.preventDefault();
+        return;
+      }
       this.keys.add(e.code);
       e.preventDefault();
     });
@@ -41,6 +53,7 @@ export class InputManager {
       this.touchLeftHeld = false;
       this.touchRightHeld = false;
       this.touchJumpQueued = false;
+      this.pauseQueued = false;
     });
 
     this.registerTouchHandlers();
@@ -56,11 +69,13 @@ export class InputManager {
         this.keys.has('ArrowUp') ||
         this.touchJumpQueued,
       restart: this.keys.has('KeyR'),
+      pause: this.pauseQueued,
     };
   }
 
   clearOneShot(): void {
     this.touchJumpQueued = false;
+    this.pauseQueued = false;
   }
 
   private registerTouchHandlers(): void {

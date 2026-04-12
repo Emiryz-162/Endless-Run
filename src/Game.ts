@@ -24,6 +24,7 @@ import { CONFIG } from './config';
 import { AudioManager } from './audio/AudioManager';
 import { GameSettings, GraphicsQuality } from './settings/GameSettings';
 import { SettingsModal } from './ui/SettingsModal';
+import { PauseMenu } from './ui/PauseMenu';
 import { MainMenu } from './ui/MainMenu';
 import { SpeedLinesOverlay } from './ui/SpeedLinesOverlay';
 import { TutorialOverlay } from './ui/TutorialOverlay';
@@ -59,6 +60,7 @@ const EMPTY_INPUT: InputFrame = {
   moveRight: false,
   jump: false,
   restart: false,
+  pause: false,
 };
 
 // Top-level orchestrator. Owns all systems, drives the state machine.
@@ -83,10 +85,12 @@ export class Game {
   private readonly tutorial:   TutorialOverlay;
   private readonly settings:   GameSettings;
   private readonly settingsModal: SettingsModal;
+  private readonly pauseMenu: PauseMenu;
   private readonly audio:      AudioManager;
   private readonly perf: PerfSampler;
   private readonly speedLines: SpeedLinesOverlay;
   private readonly settingsButtonEl: HTMLButtonElement;
+  private readonly pauseButtonEl: HTMLButtonElement;
   private lastPlayerState: PlayerState;
   private deathSequenceTimer = 0;
   private deathFallVelocity = 0;
@@ -101,7 +105,10 @@ export class Game {
   private slowTimeTimer = 0;
   private miniDashTimer = 0;
   private miniDashFxBurstCooldown = 0;
+  private pausedByPauseMenu = false;
   private pausedBySettings = false;
+  private pauseResumePhase: GamePhase.PLAYING | GamePhase.TUTORIAL = GamePhase.PLAYING;
+  private settingsOpenedFromPauseMenu = false;
   private speedLineIntensity = 0;
   private tutorialStage: TutorialStage = 'intro';
   private tutorialMoveStartDistance = 0;
@@ -166,7 +173,14 @@ export class Game {
       {
         onOpen: () => this.onSettingsOpened(),
         onClose: () => this.onSettingsClosed(),
-        onMainMenu: () => this.returnToMenuFromSettings(),
+      },
+    );
+    this.pauseMenu = new PauseMenu(
+      () => this.audio.playUiClick(),
+      {
+        onResume: () => this.resumeFromPauseMenu(),
+        onSettings: () => this.openSettingsFromPauseMenu(),
+        onMainMenu: () => this.returnToMenuFromPauseMenu(),
       },
     );
     this.menu       = new MainMenu(
@@ -193,6 +207,11 @@ export class Game {
     this.perf       = new PerfSampler();
     this.speedLines = new SpeedLinesOverlay();
     this.settingsButtonEl = document.getElementById('settings-button') as HTMLButtonElement;
+    this.pauseButtonEl = document.getElementById('pause-button') as HTMLButtonElement;
+    this.pauseButtonEl.addEventListener('click', () => {
+      this.audio.playUiClick();
+      this.requestPauseMenu();
+    });
 
     const library = new PatternLibrary();
     this.chunks   = new ChunkManager(this.renderer.scene, library);
@@ -213,6 +232,7 @@ export class Game {
 
   private tick(dt: number): void {
     const input = this.input.poll();
+    this.maybeTogglePauseFromInput(input);
 
     switch (this.phase) {
       case GamePhase.MENU:
@@ -246,6 +266,11 @@ export class Game {
 
       case GamePhase.RESTART:
         this.reset();
+        this.settingsButtonEl.classList.remove('hidden');
+        this.settingsButtonEl.classList.add('ui-pending-entry');
+        this.pauseButtonEl.classList.remove('hidden');
+        this.pauseButtonEl.classList.add('ui-pending-entry');
+        this.playInGameTopUiEntrance();
         this.phase = GamePhase.PLAYING;
         this.speedLineIntensity = 0;
         break;
@@ -280,7 +305,78 @@ export class Game {
   }
 
   private tickPaused(): void {
-    // Intentional no-op: simulation is frozen while settings modal is open in-game.
+    // Intentional no-op: simulation is frozen while pause/settings overlays are active.
+  }
+
+  private maybeTogglePauseFromInput(input: InputFrame): void {
+    if (!input.pause) return;
+    if (this.settingsModal.isOpen()) return;
+
+    if (this.phase === GamePhase.PAUSED && this.pausedByPauseMenu) {
+      this.resumeFromPauseMenu();
+      return;
+    }
+
+    this.requestPauseMenu();
+  }
+
+  private requestPauseMenu(): void {
+    if (this.phase !== GamePhase.PLAYING && this.phase !== GamePhase.TUTORIAL) return;
+    this.pauseResumePhase = this.phase;
+    this.pausedByPauseMenu = true;
+    this.pausedBySettings = false;
+    this.settingsOpenedFromPauseMenu = false;
+    this.phase = GamePhase.PAUSED;
+    this.pauseMenu.open();
+    this.hideRunTopButtons();
+  }
+
+  private resumeFromPauseMenu(): void {
+    if (!this.pausedByPauseMenu) return;
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
+    this.pausedBySettings = false;
+    this.settingsOpenedFromPauseMenu = false;
+    this.phase = this.pauseResumePhase;
+    this.showRunTopButtonsForPhase(this.pauseResumePhase);
+  }
+
+  private openSettingsFromPauseMenu(): void {
+    if (this.phase !== GamePhase.PAUSED || !this.pausedByPauseMenu) return;
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
+    this.pausedBySettings = true;
+    this.settingsOpenedFromPauseMenu = true;
+    this.settingsModal.open();
+  }
+
+  private returnToMenuFromPauseMenu(): void {
+    this.audio.playRestart();
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
+    this.pausedBySettings = false;
+    this.settingsOpenedFromPauseMenu = false;
+    this.reset();
+    this.enterMenu();
+  }
+
+  private hideRunTopButtons(): void {
+    this.settingsButtonEl.classList.add('hidden');
+    this.pauseButtonEl.classList.add('hidden');
+    this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
+    this.pauseButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
+  }
+
+  private showRunTopButtonsForPhase(phase: GamePhase.PLAYING | GamePhase.TUTORIAL): void {
+    this.pauseButtonEl.classList.remove('hidden');
+    this.pauseButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
+
+    if (phase === GamePhase.PLAYING) {
+      this.settingsButtonEl.classList.remove('hidden');
+    } else {
+      this.settingsButtonEl.classList.add('hidden');
+    }
+    this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
   }
 
   private cycleCharacter(step: number): void {
@@ -328,14 +424,17 @@ export class Game {
 
   private enterMenu(): void {
     this.phase = GamePhase.MENU;
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
     this.pausedBySettings = false;
+    this.settingsOpenedFromPauseMenu = false;
+    this.pauseResumePhase = GamePhase.PLAYING;
     this.chunks.setTutorialMode(false);
     this.tutorial.hide();
     this.camera.setMenuRig(true);
     this.camera.setDeathFallFocus(false);
     this.camera.snap(this.lastPlayerState);
-    this.settingsButtonEl.classList.remove('hidden');
-    this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
+    this.hideRunTopButtons();
     this.hud.hideOverlay();
     this.hud.setVisible(false);
     this.applySelectedCharacter();
@@ -346,12 +445,18 @@ export class Game {
     this.audio.playRestart();
     this.chunks.setTutorialMode(false);
     this.tutorial.hide();
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
     this.settingsButtonEl.classList.remove('hidden');
     this.settingsButtonEl.classList.add('ui-pending-entry');
+    this.pauseButtonEl.classList.remove('hidden');
+    this.pauseButtonEl.classList.add('ui-pending-entry');
     this.menu.hide();
     this.playInGameTopUiEntrance();
     this.camera.setMenuRig(false);
     this.pausedBySettings = false;
+    this.settingsOpenedFromPauseMenu = false;
+    this.pauseResumePhase = GamePhase.PLAYING;
     this.phase = GamePhase.PLAYING;
   }
 
@@ -359,12 +464,17 @@ export class Game {
     this.audio.playRestart();
     this.chunks.setTutorialMode(true);
     this.reset();
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
     this.menu.hide();
     this.camera.setMenuRig(false);
+    this.pauseResumePhase = GamePhase.TUTORIAL;
     this.phase = GamePhase.TUTORIAL;
     this.settingsButtonEl.classList.add('hidden');
     this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
-    this.hud.setVisible(false);
+    this.pauseButtonEl.classList.remove('hidden');
+    this.pauseButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
+    this.hud.setVisible(true);
     this.startTutorialIntro();
   }
 
@@ -372,17 +482,24 @@ export class Game {
     window.requestAnimationFrame(() => {
       this.hud.setVisible(true);
       this.settingsButtonEl.classList.remove('ui-drop-enter');
+      this.pauseButtonEl.classList.remove('ui-drop-enter');
       // Force reflow so animation can replay on every run start.
       void this.settingsButtonEl.offsetHeight;
+      void this.pauseButtonEl.offsetHeight;
       this.settingsButtonEl.classList.remove('ui-pending-entry');
       this.settingsButtonEl.classList.add('ui-drop-enter');
+      this.pauseButtonEl.classList.remove('ui-pending-entry');
+      this.pauseButtonEl.classList.add('ui-drop-enter');
     });
   }
 
   private restartFromGameOver(): void {
     this.audio.playRestart();
     this.hud.hideOverlay();
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
     this.pausedBySettings = false;
+    this.settingsOpenedFromPauseMenu = false;
     this.phase = GamePhase.RESTART;
   }
 
@@ -392,23 +509,42 @@ export class Game {
     this.enterMenu();
   }
 
-  private returnToMenuFromSettings(): void {
-    this.pausedBySettings = false;
-    this.reset();
-    this.enterMenu();
-  }
-
   private onSettingsOpened(): void {
-    if (this.phase !== GamePhase.PLAYING) return;
-    this.pausedBySettings = true;
-    this.phase = GamePhase.PAUSED;
+    if (this.phase === GamePhase.PLAYING || this.phase === GamePhase.TUTORIAL) {
+      this.pauseResumePhase = this.phase;
+      this.pausedByPauseMenu = false;
+      this.pausedBySettings = true;
+      this.settingsOpenedFromPauseMenu = false;
+      this.phase = GamePhase.PAUSED;
+      this.pauseMenu.close();
+      this.hideRunTopButtons();
+      return;
+    }
+
+    if (this.phase === GamePhase.PAUSED) {
+      this.pausedByPauseMenu = false;
+      this.pausedBySettings = true;
+      this.pauseMenu.close();
+      this.hideRunTopButtons();
+    }
   }
 
   private onSettingsClosed(): void {
     if (this.phase !== GamePhase.PAUSED) return;
     if (!this.pausedBySettings) return;
     this.pausedBySettings = false;
-    this.phase = GamePhase.PLAYING;
+
+    if (this.settingsOpenedFromPauseMenu) {
+      this.settingsOpenedFromPauseMenu = false;
+      this.pausedByPauseMenu = true;
+      this.pauseMenu.open();
+      this.hideRunTopButtons();
+      return;
+    }
+
+    this.pausedByPauseMenu = false;
+    this.phase = this.pauseResumePhase;
+    this.showRunTopButtonsForPhase(this.pauseResumePhase);
   }
 
   private tickTutorial(dt: number, input: ReturnType<InputManager['poll']>): void {
@@ -486,6 +622,8 @@ export class Game {
   private tickTutorialFrozen(dt: number): void {
     this.playerVisual.syncFromState(this.lastPlayerState);
     this.camera.update(dt, this.lastPlayerState);
+    const diff = this.applyPickupDifficulty(this.getTutorialDifficulty());
+    this.hud.update(this.lastPlayerState, diff.speed, this.buildHudEffectsState());
   }
 
   private startTutorialIntro(): void {
@@ -607,11 +745,18 @@ export class Game {
   private teleportToMushroomIntroAfterDeath(): void {
     this.chunks.setTutorialMode(true);
     this.reset();
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
+    this.pausedBySettings = false;
+    this.settingsOpenedFromPauseMenu = false;
+    this.pauseResumePhase = GamePhase.TUTORIAL;
     this.phase = GamePhase.TUTORIAL;
     this.camera.setMenuRig(false);
     this.settingsButtonEl.classList.add('hidden');
     this.settingsButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
-    this.hud.setVisible(false);
+    this.pauseButtonEl.classList.remove('hidden');
+    this.pauseButtonEl.classList.remove('ui-pending-entry', 'ui-drop-enter');
+    this.hud.setVisible(true);
 
     this.tutorialObstacleCueIndex = 0;
     this.tutorialPickupCueIndex = 0;
@@ -784,8 +929,15 @@ export class Game {
     this.chunks.clearTutorialPickupSequence();
     this.chunks.setTutorialMode(false);
     this.reset();
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
+    this.pausedBySettings = false;
+    this.settingsOpenedFromPauseMenu = false;
+    this.pauseResumePhase = GamePhase.PLAYING;
     this.settingsButtonEl.classList.remove('hidden');
     this.settingsButtonEl.classList.add('ui-pending-entry');
+    this.pauseButtonEl.classList.remove('hidden');
+    this.pauseButtonEl.classList.add('ui-pending-entry');
     this.playInGameTopUiEntrance();
     this.phase = GamePhase.PLAYING;
   }
@@ -823,6 +975,7 @@ export class Game {
     this.chunks.update(state.z, diff, simulationDt);
     this.playerVisual.syncFromState(state);
     this.camera.update(simulationDt, state);
+    this.hud.update(state, diff.speed, this.buildHudEffectsState());
     return diedThisFrame;
   }
 
@@ -924,6 +1077,8 @@ export class Game {
 
   private startDeathSequence(state: PlayerState, speed: number): void {
     this.phase = GamePhase.DYING;
+    this.pauseMenu.close();
+    this.hideRunTopButtons();
     this.clearActivePickupEffects();
     this.audio.stopPickupLoops();
     this.playerVisual.setShieldState(false, false);
@@ -1028,7 +1183,11 @@ export class Game {
     this.deathShouldFall = false;
     this.deathUiShown = false;
     this.deathFinalScore = 0;
+    this.pauseMenu.close();
+    this.pausedByPauseMenu = false;
     this.pausedBySettings = false;
+    this.pauseResumePhase = GamePhase.PLAYING;
+    this.settingsOpenedFromPauseMenu = false;
     this.speedLineIntensity = 0;
     this.tutorialStage = 'intro';
     this.tutorialMoveStartDistance = 0;
