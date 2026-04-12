@@ -1019,8 +1019,10 @@ export class Game {
     const previousState = this.lastPlayerState;
     this.updatePickupTimers(dt);
     const simulationDt = this.getSimulationDt(dt);
-    this.difficulty.update(simulationDt);
-    const diff = this.applyPickupDifficulty(this.difficulty.params);
+    // Difficulty progression is tied to real run time, not pickup-driven time scaling.
+    this.difficulty.update(dt);
+    const baseDiff = this.difficulty.params;
+    const diff = this.applyPickupDifficulty(baseDiff);
 
     // Update player movement + collision
     this.player.setShieldReady(this.shieldCharges > 0);
@@ -1049,7 +1051,7 @@ export class Game {
     this.lastPlayerState = state;
 
     // Spawn/despawn chunks based on player Z position
-    this.chunks.update(state.z, diff, simulationDt);
+    this.chunks.update(state.z, baseDiff, simulationDt);
 
     // Sync player visual transform/orientation
     this.playerVisual.syncFromState(state);

@@ -383,7 +383,7 @@ export class ChunkManager {
     const surfaces = this.createSolidSurfaces();
     const pressure = this.computeGenerationPressure(difficulty);
     const mustSupportFloor = this.lowFloorSupportStreak >= CONFIG.GENERATION.MAX_CONSECUTIVE_LOW_FLOOR_SUPPORT;
-    const layoutKind = this.chooseLayoutKind(pressure, rng, mustSupportFloor);
+    const layoutKind = this.chooseLayoutKind(pressure, difficulty.elapsedSeconds, rng, mustSupportFloor);
 
     let primarySurface: Surface = Surface.FLOOR;
     let layoutForcedShift: Surface | -1 = -1;
@@ -416,7 +416,10 @@ export class ChunkManager {
     };
 
     this.applyObstacleLayout(surfaces, difficulty, rng, obstaclePlan);
-    this.clearObstaclesOnSurface(surfaces, comfort.primary);
+    if (difficulty.elapsedSeconds < CONFIG.GENERATION.COMFORT_PRIMARY_OBSTACLE_CLEAR_SECONDS) {
+      this.clearObstaclesOnSurface(surfaces, comfort.primary);
+    }
+    this.tuneComfortRouteObstacles(surfaces, comfort.walkable, comfort.primary, difficulty, rng);
     this.ensureAtLeastOneGap(surfaces, rng);
     this.placeGapCollapseTiles(surfaces, rng);
     this.applyPickupLayout(index, surfaces, difficulty, rng, comfort.walkable);
@@ -635,6 +638,9 @@ export class ChunkManager {
   ): ComfortRoutePlan {
     const G = CONFIG.GENERATION;
     const pressure = this.computeGenerationPressure(difficulty);
+    const hardenElapsed = Math.max(0, difficulty.elapsedSeconds - G.COMFORT_HARDEN_SECONDS);
+    const lateHardening = clamp01(hardenElapsed / Math.max(1, G.COMFORT_LATE_RAMP_SECONDS));
+    const comfortPressure = Math.max(pressure, lateHardening);
     const shiftChance = lerp(G.COMFORT_SHIFT_CHANCE_MIN, G.COMFORT_SHIFT_CHANCE_MAX, pressure);
     const mustShift = this.comfortPrimaryStreak >= G.COMFORT_MAX_PRIMARY_STREAK;
     let primary = preferredPrimary ?? this.comfortPrimarySurface;
@@ -665,16 +671,30 @@ export class ChunkManager {
       walkable.push(supportB);
     }
 
-    const primaryGapChance = lerp(G.COMFORT_PRIMARY_GAP_MIN, G.COMFORT_PRIMARY_GAP_MAX, pressure);
-    this.setSurfaceWalkable(surfaces[primary], primaryGapChance, G.COMFORT_PRIMARY_MIN_SOLID, rng);
+    const primaryGapMin = lerp(G.COMFORT_PRIMARY_GAP_MIN, G.COMFORT_PRIMARY_GAP_LATE_MIN, lateHardening);
+    const primaryGapMax = lerp(G.COMFORT_PRIMARY_GAP_MAX, G.COMFORT_PRIMARY_GAP_LATE_MAX, lateHardening);
+    const primaryMinSolid = Math.max(
+      1,
+      Math.round(lerp(G.COMFORT_PRIMARY_MIN_SOLID, G.COMFORT_PRIMARY_MIN_SOLID_LATE, lateHardening)),
+    );
+    const primaryGapChance = lerp(primaryGapMin, primaryGapMax, comfortPressure);
+    this.setSurfaceWalkable(surfaces[primary], primaryGapChance, primaryMinSolid, rng);
 
     for (const support of walkable) {
       if (support === primary) continue;
-      const supportGapChance = lerp(G.COMFORT_SUPPORT_GAP_MIN, G.COMFORT_SUPPORT_GAP_MAX, pressure);
-      this.setSurfaceWalkable(surfaces[support], supportGapChance, G.COMFORT_SUPPORT_MIN_SOLID, rng);
+      const supportGapMin = lerp(G.COMFORT_SUPPORT_GAP_MIN, G.COMFORT_SUPPORT_GAP_LATE_MIN, lateHardening);
+      const supportGapMax = lerp(G.COMFORT_SUPPORT_GAP_MAX, G.COMFORT_SUPPORT_GAP_LATE_MAX, lateHardening);
+      const supportMinSolid = Math.max(
+        1,
+        Math.round(lerp(G.COMFORT_SUPPORT_MIN_SOLID, G.COMFORT_SUPPORT_MIN_SOLID_LATE, lateHardening)),
+      );
+      const supportGapChance = lerp(supportGapMin, supportGapMax, comfortPressure);
+      this.setSurfaceWalkable(surfaces[support], supportGapChance, supportMinSolid, rng);
     }
 
-    const offRouteGapChance = lerp(G.COMFORT_OFF_ROUTE_GAP_MIN, G.COMFORT_OFF_ROUTE_GAP_MAX, pressure);
+    const offRouteGapMin = lerp(G.COMFORT_OFF_ROUTE_GAP_MIN, G.COMFORT_OFF_ROUTE_GAP_LATE_MIN, lateHardening);
+    const offRouteGapMax = lerp(G.COMFORT_OFF_ROUTE_GAP_MAX, G.COMFORT_OFF_ROUTE_GAP_LATE_MAX, lateHardening);
+    const offRouteGapChance = lerp(offRouteGapMin, offRouteGapMax, comfortPressure);
     for (const surface of this.getAllSurfaces()) {
       if (walkable.includes(surface)) continue;
       this.applyAggressiveGaps(surfaces[surface], offRouteGapChance, rng);
@@ -723,12 +743,27 @@ export class ChunkManager {
     }
   }
 
-  private chooseLayoutKind(level: number, rng: () => number, mustSupportFloor: boolean): LayoutKind {
+  private chooseLayoutKind(
+    level: number,
+    elapsedSeconds: number,
+    rng: () => number,
+    mustSupportFloor: boolean,
+  ): LayoutKind {
+    const G = CONFIG.GENERATION;
+    const breatherDisabled = elapsedSeconds >= G.BREATHER_DISABLE_SECONDS;
+
+    if (breatherDisabled) {
+      if (mustSupportFloor) return 'dual';
+      const wSingle = lerp(G.SINGLE_ROUTE_WEIGHT_MIN, G.SINGLE_ROUTE_WEIGHT_MAX, level);
+      const wDual = lerp(G.DUAL_ROUTE_WEIGHT_MIN, G.DUAL_ROUTE_WEIGHT_MAX, level);
+      const total = Math.max(0.0001, wSingle + wDual);
+      return rng() < (wSingle / total) ? 'single' : 'dual';
+    }
+
     if (mustSupportFloor) {
       return rng() < 0.65 ? 'dual' : 'breather';
     }
 
-    const G = CONFIG.GENERATION;
     const wSingle = lerp(G.SINGLE_ROUTE_WEIGHT_MIN, G.SINGLE_ROUTE_WEIGHT_MAX, level);
     const wDual = lerp(G.DUAL_ROUTE_WEIGHT_MIN, G.DUAL_ROUTE_WEIGHT_MAX, level);
     const wBreather = lerp(G.BREATHER_WEIGHT_MIN, G.BREATHER_WEIGHT_MAX, level);
@@ -983,7 +1018,6 @@ export class ChunkManager {
     const G = CONFIG.GENERATION;
     const D = CONFIG.DIFFICULTY;
     const pressure = this.computeGenerationPressure(difficulty);
-    const obstaclePressure = this.computeObstaclePressure(difficulty);
     const canSpawnAdvancedObstacles =
       difficulty.elapsedSeconds >= Math.max(G.OBSTACLE_GRACE_SECONDS, D.OBSTACLE_INTRO_GRACE_SECONDS);
     const baseSpawnChance = lerp(G.MUSHROOM_CHANCE_MIN, G.MUSHROOM_CHANCE_MAX, pressure);
@@ -994,7 +1028,7 @@ export class ChunkManager {
       G.MAX_OBSTACLES_PER_SURFACE_MAX,
       rng,
     );
-    const dynamicMaxPerSurface = obstaclePressure > 0.62 ? 2 : 1;
+    const dynamicMaxPerSurface = this.computeSpeedScaledObstacleCap(difficulty);
     const maxPerSurface = Math.min(configuredMaxPerSurface, dynamicMaxPerSurface);
 
     const survivorKeep = lerp(
@@ -1272,6 +1306,68 @@ export class ChunkManager {
         if (tile.obstacleType >= 0 && tile.obstacleType !== ObstacleType.SAND_COLLAPSE) {
           tile.pickupType = -1;
         }
+      }
+    }
+  }
+
+  private computeSpeedScaledObstacleCap(difficulty: DifficultyParams): number {
+    const G = CONFIG.GENERATION;
+    const speedOverMin = Math.max(0, difficulty.speed - CONFIG.DIFFICULTY.SPEED_MIN);
+    const tier = Math.floor(speedOverMin / Math.max(0.001, G.OBSTACLE_SPEED_STEP));
+    const scaledCap = 1 + tier;
+    return Math.max(1, Math.min(G.MAX_OBSTACLES_PER_SURFACE_HARD_CAP, scaledCap));
+  }
+
+  private tuneComfortRouteObstacles(
+    surfaces: [TileData[], TileData[], TileData[], TileData[]],
+    walkableSurfaces: Surface[],
+    primarySurface: Surface,
+    difficulty: DifficultyParams,
+    rng: () => number,
+  ): void {
+    const G = CONFIG.GENERATION;
+    const hardenComfort = difficulty.elapsedSeconds >= G.COMFORT_HARDEN_SECONDS;
+    const speedScaledCap = this.computeSpeedScaledObstacleCap(difficulty);
+    const comfortObstacleCap = hardenComfort
+      ? Math.max(1, Math.min(G.COMFORT_OBSTACLE_CAP_MAX, speedScaledCap - G.COMFORT_OBSTACLE_CAP_OFFSET))
+      : 0;
+
+    for (const surface of walkableSurfaces) {
+      const row = surfaces[surface];
+      const obstacleIndices: number[] = [];
+      for (let i = 0; i < row.length; i++) {
+        if (!row[i].hasTile) continue;
+        if (row[i].obstacleType >= 0) {
+          obstacleIndices.push(i);
+        }
+      }
+
+      while (obstacleIndices.length > comfortObstacleCap) {
+        const pick = this.randomInt(0, obstacleIndices.length - 1, rng);
+        const tileIndex = obstacleIndices.splice(pick, 1)[0];
+        row[tileIndex].obstacleType = -1;
+      }
+
+      let safeSolidCount = 0;
+      const unsafeSolidIndices: number[] = [];
+      for (let i = 0; i < row.length; i++) {
+        if (!row[i].hasTile) continue;
+        if (row[i].obstacleType < 0) {
+          safeSolidCount++;
+        } else {
+          unsafeSolidIndices.push(i);
+        }
+      }
+
+      const requiredSafeTiles = surface === primarySurface && hardenComfort
+        ? G.COMFORT_ROUTE_SAFE_TILE_PRIMARY_LATE
+        : G.COMFORT_ROUTE_SAFE_TILE_MIN;
+
+      while (safeSolidCount < requiredSafeTiles && unsafeSolidIndices.length > 0) {
+        const pick = this.randomInt(0, unsafeSolidIndices.length - 1, rng);
+        const tileIndex = unsafeSolidIndices.splice(pick, 1)[0];
+        row[tileIndex].obstacleType = -1;
+        safeSolidCount++;
       }
     }
   }
