@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "check:audio": "node scripts/check-audio-assets.mjs",
+    "build": "npm run check:audio && tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {

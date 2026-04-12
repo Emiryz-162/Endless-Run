@@ -29,7 +29,9 @@ const SFX_CONFIG: Readonly<Record<SfxKey, { path: string; volume: number; voices
   uiClick: { path: '/assets/audio/sfx/ui/click.ogg', volume: 0.68, voices: 3 },
   jump: { path: '/assets/audio/sfx/player/jump.ogg', volume: 0.62, voices: 2 },
   land: { path: '/assets/audio/sfx/player/land.ogg', volume: 0.54, voices: 2 },
-  surfaceShift: { path: '/assets/audio/sfx/player/surface_shift.ogg', volume: 0.5, voices: 2 },
+  // Temporary fallback until /assets/audio/sfx/player/surface_shift.ogg is provided.
+  // Keep it distinct from jump to avoid "double jump" perception on wall/surface transitions.
+  surfaceShift: { path: '/assets/audio/sfx/ui/click.ogg', volume: 0.38, voices: 2 },
   hitObstacle: { path: '/assets/audio/sfx/obstacles/hit_obstacle.ogg', volume: 0.82, voices: 2 },
   fallVoid: { path: '/assets/audio/sfx/obstacles/fall_void.ogg', volume: 0.62, voices: 1 },
   gameOver: { path: '/assets/audio/sfx/ui/game_over.ogg', volume: 0.6, voices: 1 },
@@ -37,7 +39,8 @@ const SFX_CONFIG: Readonly<Record<SfxKey, { path: string; volume: number; voices
   shieldPickup: { path: '/assets/audio/sfx/pickups/shield_pickup.ogg', volume: 0.304, voices: 1 },
   shieldBreak: { path: '/assets/audio/sfx/pickups/shield_break_absorb.ogg', volume: 0.70, voices: 1 },
   slowTimePickup: { path: '/assets/audio/sfx/pickups/slow_time_pickup.ogg', volume: 0.80, voices: 1 },
-  slowTimeEnd: { path: '/assets/audio/sfx/pickups/slow_time_end.ogg', volume: 0.58, voices: 1 },
+  // Fallback to shield-break until a dedicated slow-time-end asset is provided.
+  slowTimeEnd: { path: '/assets/audio/sfx/pickups/shield_break_absorb.ogg', volume: 0.58, voices: 1 },
   miniDashPickup: { path: '/assets/audio/sfx/pickups/mini_dash_pickup.ogg', volume: 0.544, voices: 1 },
 } as const;
 

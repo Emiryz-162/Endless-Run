@@ -18,7 +18,7 @@ interface CharacterAssetDefinition {
 
 const CHARACTER_ASSETS: Record<PlayerCharacterId, CharacterAssetDefinition> = {
   rabbit: {
-    modelUrls: ['/assets/models/rabbit.glb', '/assets/models/low_poly_rabbit.glb'],
+    modelUrls: ['/assets/models/low_poly_rabbit.glb', '/assets/models/rabbit.glb'],
   },
   deer: {
     modelUrls: [
