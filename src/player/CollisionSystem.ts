@@ -101,42 +101,9 @@ export class CollisionSystem {
     return chunks.checkObstacleHit(z, surface, lateral, heightAboveSurface);
   }
 
-  isTileBacksideDeadzone(
-    chunks: ChunkManager,
-    z: number,
-    x: number,
-    y: number,
-    radius: number,
-  ): boolean {
-    const startDepth = CONFIG.PLAYER_MODEL_HEIGHT * CONFIG.DEADZONE_TILE_START_RABBIT_HEIGHTS;
-    const endDepth = CONFIG.PLAYER_MODEL_HEIGHT * CONFIG.DEADZONE_SURFACE_RABBIT_HEIGHTS;
-
-    for (let s = 0; s < 4; s++) {
-      const surface = s as Surface;
-      const lateral = SurfaceSystem.lateralFromWorld(surface, x, y);
-      if (!this.hasSolidTile(chunks, z, surface, lateral)) continue;
-
-      const distance = SurfaceSystem.distanceToSurface(surface, x, y);
-      const colliderOuterDistance = distance - radius;
-      const outsideDepth = -colliderOuterDistance;
-      if (outsideDepth >= startDepth && outsideDepth <= endDepth) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  isKillVolume(x: number, y: number, radius: number): boolean {
-    const deadzoneOffset = CONFIG.PLAYER_MODEL_HEIGHT * CONFIG.DEADZONE_SURFACE_RABBIT_HEIGHTS;
-    const deadzonePlaneDistance = CONFIG.TUNNEL_HALF_WIDTH + deadzoneOffset;
-    const touchedDeadzone =
-      Math.abs(x) + radius >= deadzonePlaneDistance ||
-      Math.abs(y) + radius >= deadzonePlaneDistance;
-    if (touchedDeadzone) return true;
-
-    // Outer failsafe remains in place for out-of-bounds escapes.
-    const hardLimit = CONFIG.TUNNEL_HALF_WIDTH + CONFIG.KILL_ZONE_EXTRA_DISTANCE;
-    return Math.abs(x) > hardLimit || Math.abs(y) > hardLimit;
+  isCurrentSurfaceDeadzone(surface: Surface, x: number, y: number, radius: number): boolean {
+    const distance = SurfaceSystem.distanceToSurface(surface, x, y);
+    const relativeHeight = distance - radius;
+    return relativeHeight <= -CONFIG.ACTIVE_SURFACE_DEADZONE_DEPTH;
   }
 }

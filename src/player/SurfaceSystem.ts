@@ -4,6 +4,7 @@ import { CONFIG } from '../config';
 
 // Static square-tunnel surface math used by player/camera systems.
 const W = CONFIG.TUNNEL_HALF_WIDTH;
+const INNER_FACE_INSET = CONFIG.TILE_INNER_FACE_INSET;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 const SURFACE_QUATERNIONS: Readonly<[THREE.Quaternion, THREE.Quaternion, THREE.Quaternion, THREE.Quaternion]> = [
@@ -45,13 +46,13 @@ export class SurfaceSystem {
   ): THREE.Vector3 {
     switch (surface) {
       case Surface.FLOOR:
-        return out.set(lateralOffset, -W + height, z);
+        return out.set(lateralOffset, -W + INNER_FACE_INSET + height, z);
       case Surface.RIGHT:
-        return out.set(W - height, lateralOffset, z);
+        return out.set(W - INNER_FACE_INSET - height, lateralOffset, z);
       case Surface.CEILING:
-        return out.set(-lateralOffset, W - height, z);
+        return out.set(-lateralOffset, W - INNER_FACE_INSET - height, z);
       case Surface.LEFT:
-        return out.set(-W + height, -lateralOffset, z);
+        return out.set(-W + INNER_FACE_INSET + height, -lateralOffset, z);
     }
   }
 
@@ -110,13 +111,13 @@ export class SurfaceSystem {
   static distanceToSurface(surface: Surface, x: number, y: number): number {
     switch (surface) {
       case Surface.FLOOR:
-        return y + W;
+        return y + W - INNER_FACE_INSET;
       case Surface.RIGHT:
-        return W - x;
+        return W - INNER_FACE_INSET - x;
       case Surface.CEILING:
-        return W - y;
+        return W - INNER_FACE_INSET - y;
       case Surface.LEFT:
-        return x + W;
+        return x + W - INNER_FACE_INSET;
     }
   }
 
