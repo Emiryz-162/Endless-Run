@@ -53,6 +53,7 @@ export class PlayerController {
     this.collectedPickup = -1;
     this.consumedShield = false;
     this.startedFlip = false;
+    this.previousPosition.copy(this.position);
     if (this.obstacleGhostTimer > 0) {
       this.obstacleGhostTimer = Math.max(0, this.obstacleGhostTimer - dt);
     }
@@ -61,9 +62,8 @@ export class PlayerController {
     this.updateLandingJumpLock(dt);
     this.applyLateralControl(dt, input, difficulty);
     this.tryJump(input, difficulty);
-    this.previousPosition.copy(this.position);
     this.integratePhysics(dt);
-    this.collision.resolveSolidPenetration(
+    const hardSideBlock = this.collision.resolveSolidPenetration(
       chunks,
       this.position,
       this.previousPosition,
@@ -72,6 +72,10 @@ export class PlayerController {
       CONFIG.PLAYER_COLLIDER_RADIUS,
       this.isGrounded ? this.supportSurface : null,
     );
+    if (hardSideBlock && this.isGrounded && this.supportSurface !== null) {
+      this.position.z = this.previousPosition.z;
+      this.distanceTraveled = Math.max(0, -this.position.z);
+    }
 
     this.updateSupportState(input, chunks);
     this.checkPickupCollect(chunks);

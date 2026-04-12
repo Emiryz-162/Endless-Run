@@ -32,11 +32,12 @@ export class CollisionSystem {
     z: number,
     radius: number,
     constrainedSurface: Surface | null = null,
-  ): void {
+  ): boolean {
     const slabThickness = CONFIG.TILE_VISUAL_THICKNESS;
     const slabMidDistance = -slabThickness * 0.5;
     const innerTargetDistance = radius;
     const outerTargetDistance = -slabThickness - radius;
+    let hardSideBlock = false;
 
     for (let s = 0; s < 4; s++) {
       const surface = s as Surface;
@@ -79,10 +80,9 @@ export class CollisionSystem {
       // Exposed tile side faces: collide only where a solid tile meets a gap.
       // Internal seams between two solid neighboring tiles stay non-colliding.
       const lateralAxis = SurfaceSystem.lateralAxis(surface);
-      const previousLateral = SurfaceSystem.lateralFromWorld(surface, previousPosition.x, previousPosition.y);
       let lateralNow = SurfaceSystem.lateralFromWorld(surface, position.x, position.y);
       const normalNow = SurfaceSystem.distanceToSurface(surface, position.x, position.y);
-      if (normalNow <= outerTargetDistance || normalNow >= innerTargetDistance) continue;
+      if (normalNow <= outerTargetDistance || normalNow > innerTargetDistance) continue;
 
       const halfWidth = CONFIG.TUNNEL_HALF_WIDTH;
       const tileWidth = (halfWidth * 2) / CONFIG.TILES_PER_CHUNK;
@@ -94,15 +94,16 @@ export class CollisionSystem {
         if (leftSolid === rightSolid) continue;
 
         const boundaryDelta = lateralNow - boundary;
-        if (Math.abs(boundaryDelta) >= radius) continue;
+        const solidOnLeft = leftSolid;
+        const insideSolidNow = solidOnLeft ? boundaryDelta < 0 : boundaryDelta > 0;
+        const touchingWallFromGapSide = !insideSolidNow && Math.abs(boundaryDelta) < radius;
+        if (!insideSolidNow && !touchingWallFromGapSide) continue;
+        if (insideSolidNow) {
+          hardSideBlock = true;
+        }
 
-        const sideSign = previousLateral >= boundary ? 1 : -1;
-        const targetLateral = boundary + sideSign * radius;
-        const rawLateralCorrection = targetLateral - lateralNow;
-        const lateralCorrection = Math.max(
-          -CONFIG.MAX_SURFACE_RESOLVE_PENETRATION,
-          Math.min(CONFIG.MAX_SURFACE_RESOLVE_PENETRATION, rawLateralCorrection),
-        );
+        const targetLateral = solidOnLeft ? boundary + radius : boundary - radius;
+        const lateralCorrection = targetLateral - lateralNow;
         position.x += lateralAxis.x * lateralCorrection;
         position.y += lateralAxis.y * lateralCorrection;
         lateralNow += lateralCorrection;
@@ -114,6 +115,8 @@ export class CollisionSystem {
         break;
       }
     }
+
+    return hardSideBlock;
   }
 
   findLandingContact(
