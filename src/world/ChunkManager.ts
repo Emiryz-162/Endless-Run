@@ -46,7 +46,7 @@ function shiftSurface(surface: Surface, direction: 1 | -1): Surface {
 
 export class ChunkManager {
   private static readonly RECENT_PICKUP_INIT = -9999;
-  private static readonly TUTORIAL_OBSTACLE_COUNT = 3;
+  private static readonly TUTORIAL_OBSTACLE_COUNT = 4;
   private readonly pool: ObjectPool<Chunk>;
   private readonly active: Chunk[] = [];
   private nextIndex = 0;
@@ -599,6 +599,8 @@ export class ChunkManager {
           obstacleType = ObstacleType.TREE;
         } else if (relative === 2) {
           obstacleType = ObstacleType.THORN_BALL_RAIL;
+        } else if (relative === 3) {
+          obstacleType = ObstacleType.SAND_COLLAPSE;
         }
 
         if (obstacleType >= 0) {

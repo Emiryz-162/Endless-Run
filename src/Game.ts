@@ -139,6 +139,11 @@ export class Game {
       title: 'Thorn Rail Ahead',
       body: 'Time your jump and keep your lane clean.',
     },
+    {
+      chunkOffset: 3,
+      title: 'Sand Tile Ahead',
+      body: 'It collapses fast after contact, so jump out quickly.',
+    },
   ];
   private readonly tutorialPickupCues: TutorialPickupCue[] = [
     {
