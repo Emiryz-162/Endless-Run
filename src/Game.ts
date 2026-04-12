@@ -1317,7 +1317,11 @@ export class Game {
 
     const startedJump = previous.isGrounded && !current.isGrounded && current.jumpVelocity > 0.2;
     if (startedJump) {
-      this.audio.playJump();
+      if (current.startedFlip) {
+        this.audio.playFlip();
+      } else {
+        this.audio.playJump();
+      }
     }
 
     const landed = !previous.isGrounded && current.isGrounded;

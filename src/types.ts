@@ -87,6 +87,7 @@ export interface PlayerState {
   height:        number;   // distance above surface (0 = grounded)
   jumpVelocity:  number;   // velocity along surface normal (for jump arc)
   isGrounded:    boolean;
+  startedFlip:   boolean;  // true only on jump-start frames that trigger flip
 
   // Game state
   isAlive:          boolean;

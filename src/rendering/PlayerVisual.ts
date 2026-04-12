@@ -185,7 +185,7 @@ export class PlayerVisual {
       if (gameplayPhase && state.isAlive) {
         this.emitFootCloudBurst(state);
       }
-      if (Math.random() < A.JUMP_FLIP_CHANCE) {
+      if (state.startedFlip) {
         this.jumpFlipActive = true;
         this.jumpFlipDirection = Math.random() < 0.5 ? -1 : 1;
       }

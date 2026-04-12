@@ -4,6 +4,7 @@ import { GameSettings } from '../settings/GameSettings';
 type SfxKey =
   | 'uiClick'
   | 'jump'
+  | 'flip'
   | 'land'
   | 'hitObstacle'
   | 'fallVoid'
@@ -26,6 +27,7 @@ const BGM_PATH = '/assets/audio/music/bgm_main_loop.ogg';
 const SFX_CONFIG: Readonly<Record<SfxKey, { path: string; volume: number; voices: number }>> = {
   uiClick: { path: '/assets/audio/sfx/ui/click.ogg', volume: 0.68, voices: 3 },
   jump: { path: '/assets/audio/sfx/player/jump.ogg', volume: 0.62, voices: 2 },
+  flip: { path: '/assets/audio/sfx/player/flip.ogg', volume: 0.62, voices: 2 },
   land: { path: '/assets/audio/sfx/player/land.ogg', volume: 0.54, voices: 2 },
   hitObstacle: { path: '/assets/audio/sfx/obstacles/hit_obstacle.ogg', volume: 0.82, voices: 2 },
   fallVoid: { path: '/assets/audio/sfx/obstacles/fall_void.ogg', volume: 0.62, voices: 1 },
@@ -56,6 +58,7 @@ export class AudioManager {
     this.sfxPools = {
       uiClick: this.createSfxPool('uiClick'),
       jump: this.createSfxPool('jump'),
+      flip: this.createSfxPool('flip'),
       land: this.createSfxPool('land'),
       hitObstacle: this.createSfxPool('hitObstacle'),
       fallVoid: this.createSfxPool('fallVoid'),
@@ -85,6 +88,10 @@ export class AudioManager {
 
   playJump(): void {
     this.playSfx('jump');
+  }
+
+  playFlip(): void {
+    this.playSfx('flip');
   }
 
   playUiClick(): void {

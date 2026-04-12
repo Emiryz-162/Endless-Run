@@ -23,6 +23,7 @@ export class PlayerController {
   private fallMode: 'none' | 'jump' | 'gap' = 'none';
   private distanceTraveled = 0;
   private landingJumpLock = 0;
+  private startedFlip = false;
 
   private readonly position = new THREE.Vector3();
   private readonly previousPosition = new THREE.Vector3();
@@ -51,6 +52,7 @@ export class PlayerController {
     if (!this.isAlive) return;
     this.collectedPickup = -1;
     this.consumedShield = false;
+    this.startedFlip = false;
     if (this.obstacleGhostTimer > 0) {
       this.obstacleGhostTimer = Math.max(0, this.obstacleGhostTimer - dt);
     }
@@ -112,6 +114,7 @@ export class PlayerController {
     this.fallMode = 'none';
     this.distanceTraveled = 0;
     this.landingJumpLock = 0;
+    this.startedFlip = false;
 
     this.velocity.set(0, 0, 0);
     SurfaceSystem.worldPosition(
@@ -202,6 +205,7 @@ export class PlayerController {
     this.isGrounded = false;
     this.supportSurface = null;
     this.fallMode = 'jump';
+    this.startedFlip = Math.random() < CONFIG.CHARACTER_ANIM.JUMP_FLIP_CHANCE;
 
     this.velocity.x = normal.x * difficulty.jumpStrength;
     this.velocity.y = normal.y * difficulty.jumpStrength;
@@ -465,6 +469,7 @@ export class PlayerController {
       height,
       jumpVelocity,
       isGrounded: this.isGrounded,
+      startedFlip: this.startedFlip,
       isAlive: this.isAlive,
       distanceTraveled: this.distanceTraveled,
       deathCause: this.deathCause,
