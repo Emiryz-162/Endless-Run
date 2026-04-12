@@ -68,7 +68,7 @@ const EMPTY_INPUT: InputFrame = {
 
 export class Game {
   private phase: GamePhase = GamePhase.MENU;
-  private readonly characterCycle: readonly PlayerCharacterId[] = ['rabbit', 'raccoon', 'dog'];
+  private readonly characterCycle: readonly PlayerCharacterId[] = ['rabbit', 'deer', 'dog'];
   private selectedCharacter: PlayerCharacterId = 'rabbit';
   private appliedGraphicsQuality: GraphicsQuality | null = null;
 
@@ -394,7 +394,7 @@ export class Game {
   }
 
   private getCharacterDisplayName(character: PlayerCharacterId): string {
-    if (character === 'raccoon') return 'Raccoon';
+    if (character === 'deer') return 'Deer';
     if (character === 'dog') return 'Dog';
     return 'Rabbit';
   }

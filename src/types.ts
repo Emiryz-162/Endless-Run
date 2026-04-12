@@ -106,4 +106,4 @@ export interface InputFrame {
   pause:        boolean;   // Escape key (one-shot)
 }
 
-export type PlayerCharacterId = 'rabbit' | 'raccoon' | 'dog';
+export type PlayerCharacterId = 'rabbit' | 'deer' | 'dog';

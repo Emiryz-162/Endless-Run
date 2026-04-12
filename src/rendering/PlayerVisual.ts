@@ -8,24 +8,29 @@ import { RocketPickupEffectSystem } from './RocketPickupEffectSystem';
 
 type AnimState = 'none' | 'run' | 'air' | 'death' | 'idle';
 
-type MenuAnimationMode = 'idle' | 'soft-run';
-
 interface CharacterAssetDefinition {
   modelUrls: readonly string[];
-  menuAnimation: MenuAnimationMode;
+  runClipKeys?: readonly string[];
+  idleClipKeys?: readonly string[];
+  deathClipKeys?: readonly string[];
+  runTimeScale?: number;
 }
 
 const CHARACTER_ASSETS: Record<PlayerCharacterId, CharacterAssetDefinition> = {
   rabbit: {
     modelUrls: ['/assets/models/rabbit.glb', '/assets/models/low_poly_rabbit.glb'],
-    menuAnimation: 'idle',
   },
-  raccoon: {
+  deer: {
     modelUrls: [
-      '/assets/models/low-poly_racoon_run_animation.glb',
-      '/assets/models/low_poly_racoon_run_animation.glb',
+      '/assets/models/low_poly_deer.glb',
+      '/assets/models/low-poly-deer.glb',
+      '/assets/models/deer.glb',
     ],
-    menuAnimation: 'soft-run',
+    runClipKeys: ['run', 'walk', 'move'],
+    // Request: use the deer eat animation while in menu/idle state.
+    idleClipKeys: ['eat', 'idle'],
+    deathClipKeys: ['death', 'die', 'dead', 'fall'],
+    runTimeScale: 1.28,
   },
   dog: {
     modelUrls: [
@@ -34,11 +39,8 @@ const CHARACTER_ASSETS: Record<PlayerCharacterId, CharacterAssetDefinition> = {
       '/assets/models/dog_low_poly.glb',
       '/assets/models/dog.glb',
     ],
-    menuAnimation: 'idle',
   },
 };
-
-const MENU_SOFT_RUN_TIME_SCALE = 0.2;
 
 export class PlayerVisual {
   private readonly root = new THREE.Group();
@@ -339,10 +341,11 @@ export class PlayerVisual {
 
   private bindAnimations(modelRoot: THREE.Object3D, clips: THREE.AnimationClip[]): void {
     this.mixer = new THREE.AnimationMixer(modelRoot);
+    const asset = CHARACTER_ASSETS[this.activeCharacter];
 
-    const runClip = this.findClip(clips, ['run', 'walk', 'move']);
-    const idleClip = this.findClip(clips, ['idle']);
-    const deathClip = this.findClip(clips, ['death', 'die', 'fall']);
+    const runClip = this.findClip(clips, asset.runClipKeys ?? ['run', 'walk', 'move']);
+    const idleClip = this.findClip(clips, asset.idleClipKeys ?? ['idle']);
+    const deathClip = this.findClip(clips, asset.deathClipKeys ?? ['death', 'die', 'fall']);
 
     this.runAction = runClip ? this.mixer.clipAction(runClip) : null;
     if (this.runAction) {
@@ -406,11 +409,7 @@ export class PlayerVisual {
     });
   }
 
-  private getMenuAnimationMode(): MenuAnimationMode {
-    return CHARACTER_ASSETS[this.activeCharacter].menuAnimation;
-  }
-
-  private findClip(clips: THREE.AnimationClip[], keys: string[]): THREE.AnimationClip | null {
+  private findClip(clips: THREE.AnimationClip[], keys: readonly string[]): THREE.AnimationClip | null {
     const loweredKeys = keys.map((key) => key.toLowerCase());
     for (const clip of clips) {
       const name = clip.name.toLowerCase();
@@ -419,6 +418,10 @@ export class PlayerVisual {
       }
     }
     return null;
+  }
+
+  private getRunTimeScale(): number {
+    return CHARACTER_ASSETS[this.activeCharacter].runTimeScale ?? 1;
   }
 
   private updateAnimState(state: PlayerState, phase: GamePhase): void {
@@ -431,10 +434,6 @@ export class PlayerVisual {
     }
 
     if (!gameplayPhase) {
-      if (this.getMenuAnimationMode() === 'soft-run') {
-        this.playMenuSoftRun();
-        return;
-      }
       this.playIdle();
       return;
     }
@@ -452,32 +451,37 @@ export class PlayerVisual {
       this.playIdle();
       return;
     }
+    const runTimeScale = this.getRunTimeScale();
 
     if (this.animState === 'air') {
       this.runAction.paused = false;
-      this.runAction.setEffectiveTimeScale(1);
+      this.runAction.setEffectiveTimeScale(runTimeScale);
       this.animState = 'run';
       return;
     }
 
-    if (this.animState === 'run') return;
+    if (this.animState === 'run') {
+      this.runAction.setEffectiveTimeScale(runTimeScale);
+      return;
+    }
 
     this.fadeOutOthers(this.runAction);
     this.runAction.reset();
     this.runAction.paused = false;
-    this.runAction.setEffectiveTimeScale(1);
+    this.runAction.setEffectiveTimeScale(runTimeScale);
     this.runAction.fadeIn(0.1).play();
     this.animState = 'run';
   }
 
   private freezeRun(): void {
     if (!this.runAction) return;
+    const runTimeScale = this.getRunTimeScale();
 
     if (this.animState !== 'run' && this.animState !== 'air') {
       this.fadeOutOthers(this.runAction);
       this.runAction.reset();
       this.runAction.paused = false;
-      this.runAction.setEffectiveTimeScale(1);
+      this.runAction.setEffectiveTimeScale(runTimeScale);
       this.runAction.fadeIn(0.08).play();
     }
 
@@ -518,24 +522,6 @@ export class PlayerVisual {
     this.idleAction.paused = false;
     this.idleAction.fadeIn(0.1).play();
     this.animState = 'idle';
-  }
-
-  private playMenuSoftRun(): void {
-    if (!this.runAction) {
-      this.playIdle();
-      return;
-    }
-
-    if (this.animState !== 'run') {
-      this.fadeOutOthers(this.runAction);
-      this.runAction.reset();
-      this.runAction.paused = false;
-      this.runAction.fadeIn(0.1).play();
-    }
-
-    this.runAction.paused = false;
-    this.runAction.setEffectiveTimeScale(MENU_SOFT_RUN_TIME_SCALE);
-    this.animState = 'run';
   }
 
   private fadeOutOthers(active: THREE.AnimationAction): void {
