@@ -14,6 +14,7 @@ function requireElement<T extends HTMLElement>(id: string): T {
 }
 
 export class SettingsModal {
+  private static readonly GRAPHICS_ORDER: readonly GraphicsQuality[] = ['low', 'medium', 'high'];
   private readonly root: HTMLElement;
   private readonly panel: HTMLElement;
   private readonly openButton: HTMLButtonElement;
@@ -21,8 +22,11 @@ export class SettingsModal {
   private readonly musicToggle: HTMLInputElement;
   private readonly fxToggle: HTMLInputElement;
   private readonly hapticsToggle: HTMLInputElement;
-  private readonly graphicsSelect: HTMLSelectElement;
+  private readonly graphicsPrevButton: HTMLButtonElement;
+  private readonly graphicsNextButton: HTMLButtonElement;
+  private readonly graphicsValueEl: HTMLElement;
   private readonly callbacks: SettingsModalCallbacks;
+  private graphicsQuality: GraphicsQuality = 'medium';
 
   constructor(
     private readonly settings: GameSettings,
@@ -36,7 +40,9 @@ export class SettingsModal {
     this.musicToggle = requireElement<HTMLInputElement>('settings-music');
     this.fxToggle = requireElement<HTMLInputElement>('settings-fx');
     this.hapticsToggle = requireElement<HTMLInputElement>('settings-haptics');
-    this.graphicsSelect = requireElement<HTMLSelectElement>('settings-graphics');
+    this.graphicsPrevButton = requireElement<HTMLButtonElement>('settings-graphics-prev');
+    this.graphicsNextButton = requireElement<HTMLButtonElement>('settings-graphics-next');
+    this.graphicsValueEl = requireElement<HTMLElement>('settings-graphics-value');
     this.callbacks = callbacks;
 
     this.attachEvents();
@@ -83,18 +89,56 @@ export class SettingsModal {
       this.settings.setHapticsEnabled(this.hapticsToggle.checked);
     });
 
-    this.graphicsSelect.addEventListener('change', () => {
+    this.graphicsPrevButton.addEventListener('click', () => {
       this.onUiClick();
-      this.settings.setGraphicsQuality(this.graphicsSelect.value as GraphicsQuality);
+      this.stepGraphicsQuality(-1);
     });
 
+    this.graphicsNextButton.addEventListener('click', () => {
+      this.onUiClick();
+      this.stepGraphicsQuality(1);
+    });
   }
 
   private sync(state: GameSettingsState): void {
     this.musicToggle.checked = state.musicEnabled;
     this.fxToggle.checked = state.fxEnabled;
     this.hapticsToggle.checked = state.hapticsEnabled;
-    this.graphicsSelect.value = state.graphicsQuality;
+    this.graphicsQuality = state.graphicsQuality;
+    this.renderGraphicsQuality();
+    this.updateGraphicsArrowVisibility();
+  }
+
+  private stepGraphicsQuality(direction: -1 | 1): void {
+    const currentIndex = SettingsModal.GRAPHICS_ORDER.indexOf(this.graphicsQuality);
+    const safeIndex = currentIndex >= 0 ? currentIndex : 1;
+    const maxIndex = SettingsModal.GRAPHICS_ORDER.length - 1;
+    const hitBoundary = (direction < 0 && safeIndex <= 0) || (direction > 0 && safeIndex >= maxIndex);
+    if (hitBoundary) return;
+
+    const nextIndex = Math.max(0, Math.min(SettingsModal.GRAPHICS_ORDER.length - 1, safeIndex + direction));
+    const nextQuality = SettingsModal.GRAPHICS_ORDER[nextIndex];
+    if (nextQuality === this.graphicsQuality) return;
+    this.settings.setGraphicsQuality(nextQuality);
+  }
+
+  private renderGraphicsQuality(): void {
+    this.graphicsValueEl.textContent = this.graphicsLabel(this.graphicsQuality);
+  }
+
+  private updateGraphicsArrowVisibility(): void {
+    const index = SettingsModal.GRAPHICS_ORDER.indexOf(this.graphicsQuality);
+    const safeIndex = index >= 0 ? index : 1;
+    const maxIndex = SettingsModal.GRAPHICS_ORDER.length - 1;
+
+    this.graphicsPrevButton.classList.toggle('settings-graphics-arrow-gone', safeIndex <= 0);
+    this.graphicsNextButton.classList.toggle('settings-graphics-arrow-gone', safeIndex >= maxIndex);
+  }
+
+  private graphicsLabel(quality: GraphicsQuality): string {
+    if (quality === 'low') return 'Low';
+    if (quality === 'medium') return 'Medium';
+    return 'High';
   }
 
   open(): void {

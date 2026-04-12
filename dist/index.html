@@ -780,7 +780,7 @@
         font-weight: 600;
       }
 
-      .settings-row span {
+      .settings-row > span {
         color: #ecffdf;
       }
 
@@ -826,23 +826,68 @@
         outline-offset: 2px;
       }
 
-      .settings-row select {
+      .settings-graphics-control {
+        display: grid;
+        grid-template-columns: 34px minmax(86px, auto) 34px;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .settings-graphics-arrow {
+        width: 34px;
+        height: 30px;
+        border: 1px solid rgba(198, 255, 193, 0.5);
+        border-radius: 9px;
+        background: linear-gradient(180deg, #41574a 0%, #2a3b30 100%);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        transition: transform 0.12s ease, filter 0.12s ease, box-shadow 0.12s ease;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      }
+
+      .settings-graphics-arrow:hover {
+        filter: brightness(1.06);
+      }
+
+      .settings-graphics-arrow:active {
+        transform: translateY(1px);
+      }
+
+      .settings-graphics-arrow:focus-visible {
+        outline: 2px solid #d7ffd1;
+        outline-offset: 2px;
+      }
+
+      .settings-graphics-arrow-gone {
+        visibility: hidden;
+        pointer-events: none;
+      }
+
+      .settings-graphics-arrow img {
+        width: 16px;
+        height: 16px;
+        display: block;
+        filter: brightness(0) saturate(100%) invert(91%) sepia(12%) saturate(579%) hue-rotate(49deg) brightness(103%) contrast(97%);
+      }
+
+      .settings-graphics-arrow-next img {
+        transform: rotate(180deg);
+      }
+
+      #settings-graphics-value {
         border: 1px solid rgba(198, 255, 193, 0.5);
         border-radius: 10px;
         background: linear-gradient(180deg, #41574a 0%, #2a3b30 100%);
         color: #ecffdf;
         font-family: var(--font-ui);
         font-size: 14px;
-        font-weight: 700;
+        font-weight: 800;
         letter-spacing: 0.01em;
-        min-width: 104px;
+        min-width: 96px;
         padding: 6px 10px;
-        cursor: pointer;
-      }
-
-      .settings-row select:focus-visible {
-        outline: 2px solid #d7ffd1;
-        outline-offset: 2px;
+        text-align: center;
+        user-select: none;
       }
 
       #tutorial-overlay {
@@ -1025,7 +1070,7 @@
         }
       }
     </style>
-    <script type="module" crossorigin src="/assets/index-k_aCSoBD.js"></script>
+    <script type="module" crossorigin src="/assets/index-oJ18xrpw.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/three-D5Fj3caW.js">
   </head>
   <body>
@@ -1125,14 +1170,18 @@
           <span>Haptics</span>
           <input id="settings-haptics" type="checkbox" />
         </label>
-        <label class="settings-row" for="settings-graphics">
+        <div class="settings-row">
           <span>Graphics</span>
-          <select id="settings-graphics">
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-        </label>
+          <div class="settings-graphics-control" role="group" aria-label="Graphics quality">
+            <button id="settings-graphics-prev" class="settings-graphics-arrow settings-graphics-arrow-prev" type="button" aria-label="Lower graphics quality">
+              <img src="/assets/icons/arrow.svg" alt="" aria-hidden="true" />
+            </button>
+            <div id="settings-graphics-value">Medium</div>
+            <button id="settings-graphics-next" class="settings-graphics-arrow settings-graphics-arrow-next" type="button" aria-label="Higher graphics quality">
+              <img src="/assets/icons/arrow.svg" alt="" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </body>
