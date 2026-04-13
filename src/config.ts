@@ -1,14 +1,17 @@
-﻿import { THEME } from './config/palette';
+import { THEME } from './config/palette';
 
 // Central config. All gameplay and rendering tunables live here.
+const TILE_THICKNESS = 0.18;
+
 export const CONFIG = {
   // Tunnel geometry
   TUNNEL_HALF_WIDTH: 4.5,
   CHUNK_LENGTH: 20,
   TILES_PER_CHUNK: 5,
   TILE_WIDTH: 2.5,
-  TILE_VISUAL_THICKNESS: 0.62,
-  TILE_INNER_FACE_INSET: 0.18,
+  TILE_VISUAL_THICKNESS: TILE_THICKNESS,
+  TILE_INNER_FACE_INSET: 0.05,
+  SIDE_WALL_HITBOX_THICKNESS: TILE_THICKNESS,
 
   // Pool / chunk management
   CHUNK_POOL_SIZE: 14,
