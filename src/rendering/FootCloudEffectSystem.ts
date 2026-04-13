@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Surface } from '../types';
 import { SurfaceSystem } from '../player/SurfaceSystem';
+import { assetUrl } from '../core/assetUrl';
 
 interface CloudParticle {
   active: boolean;
@@ -16,9 +17,9 @@ interface CloudParticle {
 }
 
 const EFFECT_TEXTURE_PATHS = [
-  '/assets/effects/cloud_effect_01.png',
-  '/assets/effects/cloud_effect_02.png',
-  '/assets/effects/cloud_effect_03.png',
+  assetUrl('assets/effects/cloud_effect_01.png'),
+  assetUrl('assets/effects/cloud_effect_02.png'),
+  assetUrl('assets/effects/cloud_effect_03.png'),
 ] as const;
 
 export class FootCloudEffectSystem {

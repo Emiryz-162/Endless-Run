@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Surface } from '../types';
 import { SurfaceSystem } from '../player/SurfaceSystem';
+import { assetUrl } from '../core/assetUrl';
 
 interface SparkParticle {
   active: boolean;
@@ -15,7 +16,7 @@ interface SparkParticle {
   readonly velocity: THREE.Vector3;
 }
 
-const EFFECT_TEXTURE_PATH = '/assets/effects/speed_effect.png';
+const EFFECT_TEXTURE_PATH = assetUrl('assets/effects/speed_effect.png');
 
 export class RocketPickupEffectSystem {
   private readonly loader = new THREE.TextureLoader();

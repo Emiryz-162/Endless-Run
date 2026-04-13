@@ -6,10 +6,13 @@ const audioManagerPath = path.join(rootDir, 'src', 'audio', 'AudioManager.ts');
 const publicDir = path.join(rootDir, 'public');
 
 function toPublicPath(assetPath) {
-  if (!assetPath.startsWith('/assets/')) {
-    return null;
+  if (assetPath.startsWith('/assets/')) {
+    return path.join(publicDir, assetPath.slice(1).replaceAll('/', path.sep));
   }
-  return path.join(publicDir, assetPath.slice(1).replaceAll('/', path.sep));
+  if (assetPath.startsWith('assets/')) {
+    return path.join(publicDir, assetPath.replaceAll('/', path.sep));
+  }
+  return null;
 }
 
 function collectAudioPaths(sourceText) {

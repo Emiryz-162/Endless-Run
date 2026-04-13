@@ -5,6 +5,7 @@ import { CONFIG } from '../config';
 import { GamePhase, PlayerCharacterId, PlayerState, Surface } from '../types';
 import { FootCloudEffectSystem } from './FootCloudEffectSystem';
 import { RocketPickupEffectSystem } from './RocketPickupEffectSystem';
+import { assetUrl } from '../core/assetUrl';
 
 type AnimState = 'none' | 'run' | 'air' | 'death' | 'idle';
 
@@ -18,13 +19,13 @@ interface CharacterAssetDefinition {
 
 const CHARACTER_ASSETS: Record<PlayerCharacterId, CharacterAssetDefinition> = {
   rabbit: {
-    modelUrls: ['/assets/models/low_poly_rabbit.glb', '/assets/models/rabbit.glb'],
+    modelUrls: [assetUrl('assets/models/low_poly_rabbit.glb'), assetUrl('assets/models/rabbit.glb')],
   },
   deer: {
     modelUrls: [
-      '/assets/models/low_poly_deer.glb',
-      '/assets/models/low-poly-deer.glb',
-      '/assets/models/deer.glb',
+      assetUrl('assets/models/low_poly_deer.glb'),
+      assetUrl('assets/models/low-poly-deer.glb'),
+      assetUrl('assets/models/deer.glb'),
     ],
     runClipKeys: ['run', 'walk', 'move'],
     // Request: use the deer eat animation while in menu/idle state.
@@ -34,10 +35,10 @@ const CHARACTER_ASSETS: Record<PlayerCharacterId, CharacterAssetDefinition> = {
   },
   dog: {
     modelUrls: [
-      '/assets/models/stylized_dog_low_poly.glb',
-      '/assets/models/low_poly_dog.glb',
-      '/assets/models/dog_low_poly.glb',
-      '/assets/models/dog.glb',
+      assetUrl('assets/models/stylized_dog_low_poly.glb'),
+      assetUrl('assets/models/low_poly_dog.glb'),
+      assetUrl('assets/models/dog_low_poly.glb'),
+      assetUrl('assets/models/dog.glb'),
     ],
   },
 };
