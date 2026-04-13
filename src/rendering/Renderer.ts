@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { assetUrl } from '../core/assetUrl';
+import { SKY_TEXTURE_URLS } from '../assets/assetUrls';
 
 // Three.js scene, renderer, and basic lighting setup.
 // PERF: No shadows, no post-processing, no anti-aliasing on mobile.
@@ -79,11 +79,7 @@ export class Renderer {
   private setupSkyVisuals(): void {
     this.scene.background = this.createSoftSkyBackgroundTexture();
 
-    const cloudTextures = [
-      assetUrl('assets/sky/textures/cloud_soft_01.png'),
-      assetUrl('assets/sky/textures/cloud_soft_02.png'),
-      assetUrl('assets/sky/textures/cloud_soft_03.png'),
-    ] as const;
+    const cloudTextures = SKY_TEXTURE_URLS;
 
     this.cloudDome.renderOrder = -1;
     this.scene.add(this.cloudDome);
@@ -294,3 +290,4 @@ export class Renderer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.pixelRatioCap));
   }
 }
+

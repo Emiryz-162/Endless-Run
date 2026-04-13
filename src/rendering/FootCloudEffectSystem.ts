@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Surface } from '../types';
 import { SurfaceSystem } from '../player/SurfaceSystem';
-import { assetUrl } from '../core/assetUrl';
+import { FOOT_CLOUD_TEXTURE_URLS } from '../assets/assetUrls';
 
 interface CloudParticle {
   active: boolean;
@@ -16,11 +16,7 @@ interface CloudParticle {
   readonly velocity: THREE.Vector3;
 }
 
-const EFFECT_TEXTURE_PATHS = [
-  assetUrl('assets/effects/cloud_effect_01.png'),
-  assetUrl('assets/effects/cloud_effect_02.png'),
-  assetUrl('assets/effects/cloud_effect_03.png'),
-] as const;
+const EFFECT_TEXTURE_PATHS = FOOT_CLOUD_TEXTURE_URLS;
 
 export class FootCloudEffectSystem {
   private readonly loader = new THREE.TextureLoader();
@@ -194,3 +190,4 @@ export class FootCloudEffectSystem {
     this.qualityDensity = Math.max(0, Math.min(1, density));
   }
 }
+

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Surface } from '../types';
 import { SurfaceSystem } from '../player/SurfaceSystem';
-import { assetUrl } from '../core/assetUrl';
+import { ROCKET_EFFECT_TEXTURE_URL } from '../assets/assetUrls';
 
 interface SparkParticle {
   active: boolean;
@@ -16,7 +16,7 @@ interface SparkParticle {
   readonly velocity: THREE.Vector3;
 }
 
-const EFFECT_TEXTURE_PATH = assetUrl('assets/effects/speed_effect.png');
+const EFFECT_TEXTURE_PATH = ROCKET_EFFECT_TEXTURE_URL;
 
 export class RocketPickupEffectSystem {
   private readonly loader = new THREE.TextureLoader();
@@ -301,3 +301,4 @@ export class RocketPickupEffectSystem {
     this.qualityDensity = Math.max(0, Math.min(1, density));
   }
 }
+

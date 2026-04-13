@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ChunkData, ObstacleType, PickupType, Surface, TileData } from '../types';
 import { CONFIG } from '../config';
-import { assetUrl } from '../core/assetUrl';
+import { DECOR_MODEL_URLS, OBSTACLE_MODEL_URLS, PICKUP_MODEL_URLS } from '../assets/assetUrls';
 
 const W = CONFIG.TUNNEL_HALF_WIDTH;
 const CL = CONFIG.CHUNK_LENGTH;
@@ -41,12 +41,7 @@ const PICKUP_ICON_COLORS = [
 ] as const;
 const PICKUP_BASE_SCALE = [1.0, 0.98, 1.06, 1.02] as const;
 
-const PICKUP_MODEL_PATHS = [
-  assetUrl('assets/models/iron_guard_shield_low_poly.glb'),
-  assetUrl('assets/models/hourglass_low_poly.glb'),
-  assetUrl('assets/models/low_poly_carrot.glb'),
-  assetUrl('assets/models/low_poly_rocket_ship.glb'),
-] as const;
+const PICKUP_MODEL_PATHS = PICKUP_MODEL_URLS;
 
 const PICKUP_MODEL_HEIGHTS = [
   CONFIG.MUSHROOM_MODEL_HEIGHT * 0.95, // Shield
@@ -1406,7 +1401,7 @@ export class Chunk {
     this.modelsRequested = true;
 
     this.loader.load(
-      assetUrl('assets/models/low_poly_mushroom.glb'),
+      OBSTACLE_MODEL_URLS.mushroom,
       (gltf) => {
         this.mushroomTemplate = gltf.scene;
         this.restoreMushroomColors(this.mushroomTemplate);
@@ -1435,7 +1430,7 @@ export class Chunk {
     );
 
     this.loader.load(
-      assetUrl('assets/models/low_poly_tree.glb'),
+      OBSTACLE_MODEL_URLS.tree,
       (gltf) => {
         this.treeTemplate = gltf.scene;
         this.bounds.setFromObject(gltf.scene);
@@ -1463,7 +1458,7 @@ export class Chunk {
     );
 
     this.loader.load(
-      assetUrl('assets/models/thorn_ball.glb'),
+      OBSTACLE_MODEL_URLS.thorn,
       (gltf) => {
         this.thornTemplate = gltf.scene;
         this.bounds.setFromObject(gltf.scene);
@@ -1487,7 +1482,7 @@ export class Chunk {
     );
 
     this.loader.load(
-      assetUrl('assets/models/low_poly_grass_pack.glb'),
+      DECOR_MODEL_URLS.grassPack,
       (gltf) => {
         const decor = this.extractDecorationVariants(
           gltf.scene,
@@ -1509,7 +1504,7 @@ export class Chunk {
     );
 
     this.loader.load(
-      assetUrl('assets/models/flower.glb'),
+      DECOR_MODEL_URLS.flower,
       (gltf) => {
         const decor = this.extractDecorationAsset(
           gltf.scene,
@@ -1531,7 +1526,7 @@ export class Chunk {
     );
 
     this.loader.load(
-      assetUrl('assets/models/low_poly_flower.glb'),
+      DECOR_MODEL_URLS.altFlower,
       (gltf) => {
         const decor = this.extractDecorationAsset(
           gltf.scene,
@@ -2028,3 +2023,4 @@ export class Chunk {
     };
   }
 }
+
