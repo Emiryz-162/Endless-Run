@@ -123,6 +123,10 @@ export class PlayerVisual {
     this.loadCharacterAt(character, 0, this.modelLoadToken);
   }
 
+  isCharacterAssetReady(): boolean {
+    return this.activeModelRoot !== null;
+  }
+
   syncFromState(state: PlayerState): void {
     this.root.position.set(state.x, state.y, state.z);
     this.syncRotation(state.surface, state.targetSurface, state.surfaceT);

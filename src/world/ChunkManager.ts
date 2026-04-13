@@ -224,6 +224,14 @@ export class ChunkManager {
     return this.active.length;
   }
 
+  hasInitialChunksReady(): boolean {
+    return this.active.length >= this.getTargetChunksAhead() + 1;
+  }
+
+  isGrassDecorReady(): boolean {
+    return Chunk.isGrassDecorAssetReady();
+  }
+
   setDecorationDensityScale(scale: number): void {
     const clamped = Math.max(0, Math.min(1, scale));
     if (Math.abs(clamped - this.decorationDensityScale) < 0.0001) return;

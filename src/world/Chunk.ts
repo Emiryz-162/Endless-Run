@@ -435,6 +435,10 @@ export class Chunk {
     this.decorationDensityScale = THREE.MathUtils.clamp(scale, 0, 1);
   }
 
+  static isGrassDecorAssetReady(): boolean {
+    return this.grassDecorAssets.length > 0;
+  }
+
   refreshDecorationDensity(): void {
     this.rebuildDecorationInstances();
   }

@@ -46,6 +46,35 @@
         touch-action: none;
       }
 
+      #boot-loading {
+        position: absolute;
+        inset: 0;
+        z-index: 120;
+        display: grid;
+        place-items: center;
+        pointer-events: auto;
+        background:
+          radial-gradient(120% 90% at 50% 8%, rgba(173, 255, 152, 0.17), transparent 56%),
+          linear-gradient(180deg, #09121f 0%, #040912 100%);
+      }
+
+      #boot-loading.hidden {
+        display: none;
+      }
+
+      #boot-loading-text {
+        color: #b8ff8c;
+        font-family: var(--font-display);
+        font-size: clamp(34px, 8vw, 62px);
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        -webkit-text-stroke: 2px #195a1f;
+        paint-order: stroke fill;
+        text-shadow:
+          0 6px 0 rgba(13, 64, 20, 0.9),
+          0 12px 22px rgba(0, 0, 0, 0.32);
+      }
+
       #speed-lines {
         position: absolute;
         inset: 0;
@@ -1070,12 +1099,15 @@
         }
       }
     </style>
-    <script type="module" crossorigin src="./assets/index-aKLBuCxr.js"></script>
+    <script type="module" crossorigin src="./assets/index-BcsCBZls.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/three-D5Fj3caW.js">
   </head>
   <body>
     <canvas id="game-canvas"></canvas>
     <canvas id="speed-lines"></canvas>
+    <div id="boot-loading">
+      <div id="boot-loading-text">Loading...</div>
+    </div>
     <section id="main-menu">
       <div id="main-menu-logo">Run 3 Endless</div>
       <p id="main-menu-subtitle">Arcade endless tunnel run</p>

@@ -235,6 +235,13 @@ export class Game {
     this.loop.start((dt) => this.tick(dt));
   }
 
+  isBootReady(): boolean {
+    const hasCharacter = this.playerVisual.isCharacterAssetReady();
+    const hasGrass = this.chunks.isGrassDecorReady();
+    const hasNearbyChunks = this.chunks.hasInitialChunksReady();
+    return hasCharacter && hasGrass && hasNearbyChunks;
+  }
+
   private tick(dt: number): void {
     const input = this.input.poll();
     this.maybeTogglePauseFromInput(input);
