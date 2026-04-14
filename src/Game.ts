@@ -123,6 +123,7 @@ export class Game {
   private tutorialPickupChunk = Number.POSITIVE_INFINITY;
   private tutorialPickupCueShown = false;
   private tutorialCompleteDelayTimer = 0;
+  private tutorialToastHideTimer: number | null = null;
   private readonly tutorialObstacleCues: TutorialObstacleCue[] = [
     {
       chunkOffset: 0,
@@ -130,17 +131,17 @@ export class Game {
       body: 'Jump over it or sidestep to stay safe.',
     },
     {
-      chunkOffset: 1,
+      chunkOffset: CONFIG.TUTORIAL.OBSTACLE_SEQUENCE_CHUNK_GAP,
       title: 'Tree Ahead',
       body: 'Trees are taller, so side movement is the safer choice.',
     },
     {
-      chunkOffset: 2,
+      chunkOffset: CONFIG.TUTORIAL.OBSTACLE_SEQUENCE_CHUNK_GAP * 2,
       title: 'Thorn Rail Ahead',
       body: 'Time your jump and keep your lane clean.',
     },
     {
-      chunkOffset: 3,
+      chunkOffset: CONFIG.TUTORIAL.OBSTACLE_SEQUENCE_CHUNK_GAP * 3,
       title: 'Sand Tile Ahead',
       body: 'It collapses fast after contact, so jump out quickly.',
     },
@@ -435,6 +436,7 @@ export class Game {
   }
 
   private enterMenu(): void {
+    this.clearTutorialToastTimer();
     this.phase = GamePhase.MENU;
     this.pauseMenu.close();
     this.pausedByPauseMenu = false;
@@ -454,6 +456,7 @@ export class Game {
   }
 
   private startRunFromMenu(): void {
+    this.clearTutorialToastTimer();
     this.audio.playRestart();
     this.chunks.setTutorialMode(false);
     this.tutorial.hide();
@@ -473,6 +476,7 @@ export class Game {
   }
 
   private startTutorialFromMenu(): void {
+    this.clearTutorialToastTimer();
     this.audio.playRestart();
     this.chunks.setTutorialMode(true);
     this.reset();
@@ -639,6 +643,7 @@ export class Game {
   }
 
   private startTutorialIntro(): void {
+    this.clearTutorialToastTimer();
     this.tutorialStage = 'intro';
     this.tutorialMoveStartDistance = this.lastPlayerState.distanceTraveled;
     this.tutorialShiftOrigin = this.lastPlayerState.surface;
@@ -673,6 +678,7 @@ export class Game {
   }
 
   private showSurfaceShiftPrompt(): void {
+    this.clearTutorialToastTimer();
     this.tutorialStage = 'prompt-surface-shift';
     this.tutorial.show(
       {
@@ -688,6 +694,7 @@ export class Game {
   }
 
   private showSurfaceShiftReminderPrompt(): void {
+    this.clearTutorialToastTimer();
     this.tutorialStage = 'prompt-surface-shift';
     this.tutorial.show(
       {
@@ -723,27 +730,27 @@ export class Game {
   }
 
   private showObstacleStartPrompt(): void {
-    this.tutorialStage = 'prompt-obstacle-start';
     if (!Number.isFinite(this.tutorialObstacleStartChunk)) {
       this.tutorialObstacleStartChunk =
         this.chunks.getNextChunkIndex() + CONFIG.TUTORIAL.SEQUENCE_SPAWN_CHUNK_OFFSET;
-      this.tutorialLastObstacleChunk = this.tutorialObstacleStartChunk + this.tutorialObstacleCues.length - 1;
+      this.tutorialLastObstacleChunk = this.getTutorialObstacleLastChunk(this.tutorialObstacleStartChunk);
       this.chunks.startTutorialObstacleSequence(this.tutorialObstacleStartChunk);
     }
-    this.tutorial.show(
+    this.showTutorialTopNotification(
       {
         title: 'Great',
         body: 'Now we can learn obstacles.',
-        hint: 'Tap to continue.',
-        blocking: true,
-        zones: { left: true, center: true, right: true },
+        hint: 'Keep running.',
       },
-      () => this.beginObstacleRun(),
+      CONFIG.TUTORIAL.OBSTACLE_CUE_NOTIFICATION_SECONDS,
     );
+    this.beginObstacleRun(false);
   }
 
-  private beginObstacleRun(): void {
-    this.tutorial.hide();
+  private beginObstacleRun(hideOverlay = true): void {
+    if (hideOverlay) {
+      this.tutorial.hide();
+    }
     this.input.clearOneShot();
     this.tutorialObstacleCueIndex = 0;
     this.tutorialPickupCueIndex = 0;
@@ -780,26 +787,21 @@ export class Game {
 
     this.tutorialObstacleStartChunk =
       this.chunks.getNextChunkIndex() + CONFIG.TUTORIAL.SEQUENCE_SPAWN_CHUNK_OFFSET;
-    this.tutorialLastObstacleChunk = this.tutorialObstacleStartChunk + this.tutorialObstacleCues.length - 1;
+    this.tutorialLastObstacleChunk = this.getTutorialObstacleLastChunk(this.tutorialObstacleStartChunk);
     this.chunks.startTutorialObstacleSequence(this.tutorialObstacleStartChunk);
 
     const mushroomCue = this.tutorialObstacleCues[0];
-    this.tutorialStage = 'prompt-obstacle-cue';
-    this.tutorial.show(
+    this.showTutorialTopNotification(
       {
         title: `${mushroomCue.title} (Retry)`,
         body: mushroomCue.body,
-        hint: 'Tap to continue.',
-        blocking: true,
-        zones: { left: true, center: true, right: true },
+        hint: 'Keep moving.',
       },
-      () => {
-        this.tutorial.hide();
-        this.input.clearOneShot();
-        this.tutorialObstacleCueIndex = 1;
-        this.tutorialStage = 'obstacle-run';
-      },
+      CONFIG.TUTORIAL.RETRY_CUE_NOTIFICATION_SECONDS,
     );
+    this.input.clearOneShot();
+    this.tutorialObstacleCueIndex = 1;
+    this.tutorialStage = 'obstacle-run';
   }
 
   private maybeShowTutorialObstacleCue(): void {
@@ -813,21 +815,14 @@ export class Game {
 
     if (this.lastPlayerState.distanceTraveled < cueTriggerDistance) return;
 
-    this.tutorialStage = 'prompt-obstacle-cue';
     this.tutorialObstacleCueIndex++;
-    this.tutorial.show(
+    this.showTutorialTopNotification(
       {
         title: cue.title,
         body: cue.body,
-        hint: 'Tap to continue.',
-        blocking: true,
-        zones: { left: true, center: true, right: true },
+        hint: 'Keep running.',
       },
-      () => {
-        this.tutorial.hide();
-        this.input.clearOneShot();
-        this.tutorialStage = 'obstacle-run';
-      },
+      CONFIG.TUTORIAL.OBSTACLE_CUE_NOTIFICATION_SECONDS,
     );
   }
 
@@ -880,21 +875,13 @@ export class Game {
     if (this.lastPlayerState.distanceTraveled < cueTriggerDistance) return;
 
     this.tutorialPickupCueShown = true;
-    this.tutorialStage = 'prompt-pickup-cue';
-    this.tutorial.show(
+    this.showTutorialTopNotification(
       {
         title: cue.title,
         body: cue.body,
-        hint: 'Collect it, or pass it to continue.',
-        actionLabel: 'Continue',
-        blocking: true,
-        zones: { left: true, center: true, right: true },
+        hint: 'Collect it, or pass it.',
       },
-      () => {
-        this.tutorial.hide();
-        this.input.clearOneShot();
-        this.tutorialStage = 'pickup-run';
-      },
+      CONFIG.TUTORIAL.PICKUP_CUE_NOTIFICATION_SECONDS,
     );
   }
 
@@ -921,6 +908,7 @@ export class Game {
   }
 
   private showTutorialCompletePrompt(): void {
+    this.clearTutorialToastTimer();
     this.tutorialStage = 'prompt-complete';
     this.chunks.clearTutorialPickupSequence();
 
@@ -936,6 +924,7 @@ export class Game {
   }
 
   private finishTutorialIntoRun(): void {
+    this.clearTutorialToastTimer();
     this.audio.playRestart();
     this.tutorial.hide();
     this.chunks.clearTutorialPickupSequence();
@@ -1017,6 +1006,12 @@ export class Game {
     return -centerZ;
   }
 
+  private getTutorialObstacleLastChunk(startChunk: number): number {
+    const lastCue = this.tutorialObstacleCues[this.tutorialObstacleCues.length - 1];
+    const lastOffset = lastCue ? lastCue.chunkOffset : 0;
+    return startChunk + lastOffset;
+  }
+
   private isTutorialFrozen(): boolean {
     if (this.phase !== GamePhase.TUTORIAL) return false;
     return this.tutorialStage !== 'move-burst' &&
@@ -1025,6 +1020,35 @@ export class Game {
       this.tutorialStage !== 'obstacle-run' &&
       this.tutorialStage !== 'pickup-run' &&
       this.tutorialStage !== 'post-pickup-finish-delay';
+  }
+
+  private showTutorialTopNotification(
+    view: Omit<Parameters<TutorialOverlay['show']>[0], 'blocking' | 'actionLabel' | 'zones'>,
+    durationSeconds: number,
+  ): void {
+    this.clearTutorialToastTimer();
+    this.tutorial.show(
+      {
+        title: view.title,
+        body: view.body,
+        hint: view.hint,
+        blocking: false,
+      },
+    );
+
+    const durationMs = Math.max(300, Math.floor(durationSeconds * 1000));
+    this.tutorialToastHideTimer = window.setTimeout(() => {
+      this.tutorialToastHideTimer = null;
+      if (this.phase === GamePhase.TUTORIAL) {
+        this.tutorial.hide();
+      }
+    }, durationMs);
+  }
+
+  private clearTutorialToastTimer(): void {
+    if (this.tutorialToastHideTimer === null) return;
+    window.clearTimeout(this.tutorialToastHideTimer);
+    this.tutorialToastHideTimer = null;
   }
 
   private tickPlaying(dt: number, input: ReturnType<InputManager['poll']>): void {
@@ -1174,6 +1198,7 @@ export class Game {
   }
 
   private reset(): void {
+    this.clearTutorialToastTimer();
     this.difficulty.reset();
     this.chunks.reset();
     this.player.reset();

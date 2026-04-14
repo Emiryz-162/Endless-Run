@@ -595,19 +595,20 @@ export class ChunkManager {
   private generateTutorialChunkData(index: number): ChunkData {
     const surfaces = this.createSolidSurfaces();
     const center = Math.floor(N / 2);
+    const obstacleGapChunks = Math.max(1, Math.floor(CONFIG.TUTORIAL.OBSTACLE_SEQUENCE_CHUNK_GAP));
 
     const start = this.tutorialObstacleStartChunk;
     if (Number.isFinite(start)) {
       const relative = index - start;
       let obstacleType: ObstacleType | -1 = -1;
-      if (relative >= 0 && relative < ChunkManager.TUTORIAL_OBSTACLE_COUNT) {
+      if (relative >= 0 && relative <= obstacleGapChunks * (ChunkManager.TUTORIAL_OBSTACLE_COUNT - 1)) {
         if (relative === 0) {
           obstacleType = ObstacleType.MUSHROOM;
-        } else if (relative === 1) {
+        } else if (relative === obstacleGapChunks) {
           obstacleType = ObstacleType.TREE;
-        } else if (relative === 2) {
+        } else if (relative === obstacleGapChunks * 2) {
           obstacleType = ObstacleType.THORN_BALL_RAIL;
-        } else if (relative === 3) {
+        } else if (relative === obstacleGapChunks * 3) {
           obstacleType = ObstacleType.SAND_COLLAPSE;
         }
 
@@ -1040,6 +1041,7 @@ export class ChunkManager {
     );
     const dynamicMaxPerSurface = this.computeSpeedScaledObstacleCap(difficulty);
     const maxPerSurface = Math.min(configuredMaxPerSurface, dynamicMaxPerSurface);
+    const minObstacleGapTiles = Math.max(0, Math.floor(G.OBSTACLE_MIN_TILE_GAP));
 
     const survivorKeep = lerp(
       G.SURVIVOR_OBSTACLE_KEEP_RATIO_MIN,
@@ -1074,6 +1076,7 @@ export class ChunkManager {
         const tile = surface[i];
         if (!tile.hasTile || tile.obstacleType >= 0) continue;
         if (placedOnSurface >= maxPerSurface) break;
+        if (!this.hasObstacleGapAround(surface, i, minObstacleGapTiles)) continue;
 
         if (rng() > spawnChance) continue;
 
@@ -1127,6 +1130,17 @@ export class ChunkManager {
       }
       tile.pickupType = -1;
     }
+  }
+
+  private hasObstacleGapAround(surface: TileData[], tileIndex: number, gapTiles: number): boolean {
+    if (gapTiles <= 0) return true;
+    const start = Math.max(0, tileIndex - gapTiles);
+    const end = Math.min(surface.length - 1, tileIndex + gapTiles);
+    for (let i = start; i <= end; i++) {
+      if (i === tileIndex) continue;
+      if (surface[i].obstacleType >= 0) return false;
+    }
+    return true;
   }
 
   private applyPickupLayout(
